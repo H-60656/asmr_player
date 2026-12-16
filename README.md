@@ -677,12 +677,16 @@ Kotlin/OkHttp 实现直接访问上游，不需要在电脑上另外跑 Python �
 
 | 模块 | 说明 |
 | --- | --- |
+| 数据源 | 三路可切换：**ASMR.one**（内置 ECH 隧道）、**ASMR Hentai**（`newapi.asmrhentai.net` 直连）、**ASMR Moon**（`asmrmoon.com` 的 AList 风格接口，根域弹 Cloudflare 人机验证时只开应用内验证页把 `cf_clearance` 转给 OkHttp，不绕过验证）。作品 ID 各占一段命名空间（`SourceId`），收藏 / 历史 / 下载互不串号 |
 | 浏览 | 首页双列瀑布流，分页加载，NSFW 封面可模糊 |
-| 搜索 | 关键词搜索 + 最近搜索记录 |
+| 搜索 | 关键词搜索 + 最近搜索记录；高级搜索支持**包含/排除标签、声优、社团、最低评分、仅看有字幕、排序与升降序**，空关键词也能只按筛选条件浏览，触底分页沿用筛选参数 |
 | 详情 | 封面渐变头图、标签/声优/社团、按文件夹（WAV / 无SE 等）筛选音轨 |
+| 字幕 | `vtt` / `txt` / `lrc` / `srt` / `ass` / `ssa` / `sbv` / `ttml` / `dfxp` / `sub`；台本面板可切版本、调偏移与字号，系统悬浮歌词与播放页内嵌字幕共用同一套样式（`.idx` 是二进制 VobSub 索引，不解析） |
 | 后台播放 | `MediaSessionService`，通知栏控制、锁屏控制、耳机线控、音频焦点 |
 | 收藏 / 历史 | Room 落库，历史记录播放进度，可续播 |
 | 离线下载 | 前台 `dataSync` 服务流式下载，`.part` 临时文件，通知栏进度，下载完成自动优先本地播放 |
+| 下载库 | 按作品聚合；支持按作品标题 / 音轨标题搜索，按最近下载、标题、占用空间、完成度排序 |
+| 离线翻译 | 随包 Mozilla Bergamot WASM 引擎（模型首次启用时下载并校验 sha256），在线翻译兜底 |
 | 睡眠定时 | 15/30/45/60 分钟，播完当前音轨停止，可 6 秒音量淡出 |
 | 播放控制 | 0.5×–2.0× 倍速、单曲/列表循环、随机、队列面板、进度拖动 |
 
@@ -730,7 +734,15 @@ Repository → OkHttp / ExoPlayer / Coil
 - **兜底**：native 库加载失败或隧道未就绪时，`EchTunnel.wrap()` 原样返回上游 URL，退回普通直连；
   仍不通时再走「设置 → 备用接口地址」里的自建 asmr-api。
 
-接口端点（与原 Python 服务等价）：
+**只有 ASMR.one 这一路走 ECH 隧道**。另外两个数据源是普通 HTTPS 直连，各自有独立的接口形态：
+
+| 数据源 | 入口 | 通路 |
+| --- | --- | --- |
+| ASMR.one | `api.asmr.one` + `raw.kiko-play-niptan.one` | JNI → BoringSSL（TLS 1.3 + ECH，钉 Cloudflare 节点 IP）→ `127.0.0.1` 隧道 |
+| ASMR Hentai | `newapi.asmrhentai.net` | OkHttp 直连；台本前缀 `asmrhentai://transcript/`，音频在 `/storage` |
+| ASMR Moon | `www.asmrmoon.com`（备用根域 `asmrmoon.com`）、`mooncdn.asmrmoon.com` | OkHttp 直连 AList 风格接口；根域弹 Cloudflare 验证时走 `MoonVerifyActivity` 取 `cf_clearance`（30 分钟 TTL，存 `SharedPreferences("moon_cookie")`，不参与云备份与换机迁移） |
+
+接口端点（ASMR.one，与原 Python 服务等价）：
 
 | 用途 | 端点 |
 | --- | --- |
@@ -751,10 +763,13 @@ Repository → OkHttp / ExoPlayer / Coil
    需要 x86_64/armeabi-v7a 时按第四节脚本重编。
 3. **证书校验**：默认非严格模式只做主机名校验（`SSL_VERIFY_NONE` + `X509_check_host`），不验证证书链；
    严格 TLS 模式使用 `SSL_VERIFY_PEER` 完整校验，默认关闭，可在设置中开启。
-4. **真机验证**：本工程在无 Android 设备的 Linux 沙箱内编译通过，未在真机跑过。首次安装若异常，
-   请用 `adb logcat -s AsmrEch` 抓 native 日志反馈。
-5. **WAV 音轨体积大**：单轨常见 300–900 MB，建议先下载再听。
-6. **内容分级**：提供 NSFW 封面模糊开关，未做年龄门槛。
+4. **真机验证不完整**：v3.5.65 在一台 x86_64 设备（`primaryCpuAbi=arm64-v8a`）上装过并冷启动成功，
+   但该设备上 BoringSSL 握手失败、没取到真实上游数据；3.6.0 的筛选面板、下载库搜索排序与新增字幕
+   格式**没有设备级回归**。首次安装若异常，请用 `adb logcat -s AsmrEch` 抓 native 日志反馈。
+5. **ASMR.one 直连在本机仍失败**：3.6.0 构建时 `api.asmr.one` 报 TLS `unexpected eof while reading`，
+   筛选表达式与排序参数取自 ASMRManager 1.2.0 的源码，未用真实响应验证。
+6. **WAV 音轨体积大**：单轨常见 300–900 MB，建议先下载再听。
+7. **内容分级**：提供 NSFW 封面模糊开关，未做年龄门槛。
 
 ---
 
