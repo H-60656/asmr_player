@@ -35,10 +35,9 @@ jobs:
           go-version: stable
           cache: false
 
-      - uses: android-actions/setup-android@v3
-
-      - name: 安装 SDK / NDK / CMake
+      - name: 装 SDK / NDK / CMake
         run: |
+          yes | sdkmanager --licenses > /dev/null
           sdkmanager --install \
             "platforms;android-35" \
             "build-tools;35.0.0" \
