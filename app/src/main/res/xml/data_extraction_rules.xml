@@ -2,16 +2,20 @@
 <!--
   Android 12+ 的备份/迁移规则。
   downloads/ 与 datastore 里的 SAF 授权不能跨设备恢复；收藏/历史等轻量数据保留。
+  shared_prefs/moon_cookie.xml 是 ASMR Moon 的 cf_clearance，绑定设备指纹与出口 IP，
+  云备份和换机迁移都不该带走它。
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="logs/" />
         <exclude domain="file" path="datastore/" />
+        <exclude domain="sharedpref" path="moon_cookie.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="logs/" />
         <exclude domain="file" path="datastore/" />
+        <exclude domain="sharedpref" path="moon_cookie.xml" />
     </device-transfer>
 </data-extraction-rules>
