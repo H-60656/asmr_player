@@ -264,6 +264,9 @@ object OfflineCacheSync {
             tracks = tracks,
             upstreamSignature = remote?.let { OfflineManifest.signature(it.tracks) }.orEmpty(),
             upstreamTotal = remote?.tracks?.size ?: tracks.size,
+            hasSubtitle = remote?.work?.hasSubtitle ?: rows.any {
+                it.scriptPath.isNotBlank() || it.scripts.isNotBlank()
+            },
         )
     }
 

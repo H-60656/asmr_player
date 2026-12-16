@@ -14,12 +14,13 @@ class HomeSortTest {
         downloads: Int = 0,
         nsfw: Boolean = false,
         subtitle: Boolean = false,
+        releaseDate: String? = null,
     ): WorkItem = WorkItem(
         id = id,
         title = title,
         circleName = "",
         nsfw = nsfw,
-        releaseDate = null,
+        releaseDate = releaseDate,
         durationSec = duration,
         dlCount = downloads,
         rate = rate,
@@ -31,10 +32,32 @@ class HomeSortTest {
     )
 
     @Test
-    fun defaultKeepsSourceOrderAndSkipsHiddenAndRecommended() {
-        val items = listOf(work(1, "b"), work(2, "a", nsfw = true), work(3, "c"))
-        val shown = HomeSort.visible(items, HomeSort.DEFAULT, hideNsfw = true, recommendedIds = setOf(3))
-        assertEquals(listOf(1L), shown.map { it.id })
+    fun latestSortOrdersByReleaseDateAndSkipsHiddenAndRecommended() {
+        val items = listOf(
+            work(1, "a", releaseDate = "2026-01-02"),
+            work(2, "b", releaseDate = "2026-01-03", nsfw = true),
+            work(3, "c"),
+            work(4, "d", releaseDate = "2026/1/1"),
+            work(5, "e"),
+        )
+        val shown = HomeSort.visible(
+            items = items,
+            mode = HomeSort.LATEST,
+            hideNsfw = true,
+            recommendedIds = setOf(5),
+        )
+        assertEquals(listOf(1L, 4L, 3L), shown.map { it.id })
+    }
+
+    @Test
+    fun latestSortSupportsChineseDateAndBreaksTieByNewerId() {
+        val items = listOf(
+            work(1, "a", releaseDate = "2026年1月5日"),
+            work(2, "b", releaseDate = "2026-01-05"),
+            work(3, "c", releaseDate = "2025-12-31"),
+        )
+        val shown = HomeSort.visible(items, HomeSort.LATEST, false, emptySet())
+        assertEquals(listOf(2L, 1L, 3L), shown.map { it.id })
     }
 
     @Test
@@ -65,6 +88,22 @@ class HomeSortTest {
     }
 
     @Test
+    fun randomSortKeepsSourceOrderAndRequestsRandomOrder() {
+        val items = listOf(work(3, "c"), work(1, "a"), work(2, "b"))
+        val shown = HomeSort.visible(items, HomeSort.RANDOM, false, emptySet())
+        assertEquals(listOf(3L, 1L, 2L), shown.map { it.id })
+        assertEquals(HomeSort.Query("random", false), HomeSort.queryFor(HomeSort.RANDOM))
+        assertEquals(HomeSort.Query("rate_average_2dp", true), HomeSort.queryFor(HomeSort.RATE))
+    }
+
+    @Test
+    fun subtitleQuerySendsOnlySubtitleFilterToUpstream() {
+        assertEquals(null, HomeSort.subtitleQuery(HomeSort.SUBTITLE_ALL))
+        assertEquals(1, HomeSort.subtitleQuery(HomeSort.SUBTITLE_ONLY))
+        assertEquals(null, HomeSort.subtitleQuery(HomeSort.SUBTITLE_NONE))
+    }
+
+    @Test
     fun subtitleFilterSelectsWorksWithOrWithoutSubtitles() {
         val items = listOf(
             work(1, "a", subtitle = true),
@@ -73,14 +112,14 @@ class HomeSortTest {
         )
         val only = HomeSort.visible(
             items = items,
-            mode = HomeSort.DEFAULT,
+            mode = HomeSort.RANDOM,
             hideNsfw = false,
             recommendedIds = emptySet(),
             subtitleFilter = HomeSort.SUBTITLE_ONLY,
         )
         val none = HomeSort.visible(
             items = items,
-            mode = HomeSort.DEFAULT,
+            mode = HomeSort.RANDOM,
             hideNsfw = false,
             recommendedIds = emptySet(),
             subtitleFilter = HomeSort.SUBTITLE_NONE,

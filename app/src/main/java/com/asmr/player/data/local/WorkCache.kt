@@ -7,6 +7,7 @@ import com.asmr.player.data.remote.EchTunnel
 import com.asmr.player.data.remote.Upstream
 import com.asmr.player.domain.ScriptRef
 import com.asmr.player.util.AppLog
+import com.asmr.player.util.AtomicWrites
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -35,9 +36,10 @@ object WorkCache {
         return if (file.exists() && file.length() > 0L) Uri.fromFile(file).toString() else null
     }
 
+    @Synchronized
     fun saveMeta(context: Context, workId: Long, json: JSONObject) {
         if (workId <= 0L) return
-        runCatching { metaFile(context, workId).writeText(json.toString()) }
+        runCatching { AtomicWrites.text(metaFile(context, workId), json.toString()) }
     }
 
     fun readMeta(context: Context, workId: Long): JSONObject? {
@@ -51,7 +53,7 @@ object WorkCache {
         if (workId <= 0L || scripts.isEmpty()) return
         runCatching {
             val file = File(dir(context, SCRIPT_DIR), "$workId.txt")
-            file.writeText(scripts.joinToString("\n") { it.encode() })
+            AtomicWrites.text(file, scripts.joinToString("\n") { it.encode() })
         }
     }
 
@@ -71,7 +73,7 @@ object WorkCache {
 
     fun saveCover(context: Context, workId: Long, bytes: ByteArray) {
         if (workId <= 0L || bytes.isEmpty()) return
-        runCatching { coverFile(context, workId).writeBytes(bytes) }
+        runCatching { AtomicWrites.bytes(coverFile(context, workId), bytes) }
     }
 
     suspend fun ensureCover(context: Context, workId: Long, coverPath: String): Boolean {
@@ -95,6 +97,7 @@ object WorkCache {
         }
     }
 
+    @Synchronized
     fun saveLibraryMeta(
         context: Context,
         workId: Long,
@@ -109,7 +112,7 @@ object WorkCache {
         dlCount: Int = 0,
         rate: Double = 0.0,
         releaseDate: String? = null,
-        hasSubtitle: Boolean = false,
+        hasSubtitle: Boolean? = null,
     ) {
         if (workId <= 0L) return
         runCatching {
@@ -138,7 +141,7 @@ object WorkCache {
                     if (rate > 0.0) rate else existing?.optDouble("rate", 0.0) ?: 0.0,
                 )
                 put("releaseDate", releaseDate ?: existing?.optString("releaseDate").orEmpty().ifBlank { null })
-                put("hasSubtitle", hasSubtitle || existing?.optBoolean("hasSubtitle") == true)
+                put("hasSubtitle", hasSubtitle ?: existing?.optBoolean("hasSubtitle") ?: false)
                 put("updatedAt", existing?.optLong("updatedAt") ?: System.currentTimeMillis())
             }
             val before = existing?.toString() == json.toString()

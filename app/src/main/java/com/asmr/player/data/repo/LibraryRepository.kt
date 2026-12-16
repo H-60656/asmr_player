@@ -102,6 +102,7 @@ class LibraryRepository(private val context: Context) {
                 language = item.languageLabel.orEmpty(),
                 coverPath = item.coverPath,
                 nsfw = item.nsfw,
+                hasSubtitle = item.hasSubtitle,
             )
         }
         cacheCoverLater(item.id, item.coverPath)
@@ -153,6 +154,7 @@ class LibraryRepository(private val context: Context) {
                     language = "",
                     coverPath = coverPath,
                     nsfw = track.nsfw,
+                    hasSubtitle = meta?.optBoolean("hasSubtitle"),
                 )
             }
         }

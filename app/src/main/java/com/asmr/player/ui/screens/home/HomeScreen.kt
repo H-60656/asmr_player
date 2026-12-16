@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -35,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,6 +48,7 @@ import com.asmr.player.ui.components.ErrorPanel
 import com.asmr.player.ui.components.InlineErrorBar
 import com.asmr.player.ui.components.LoadingRow
 import com.asmr.player.ui.components.LocalMetaTranslations
+import com.asmr.player.ui.components.PaginationEffect
 import com.asmr.player.ui.components.SectionHeader
 import com.asmr.player.ui.components.WorkCard
 import com.asmr.player.ui.components.formatCount
@@ -63,6 +62,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     blurNsfw: Boolean,
     onOpenWork: (Long) -> Unit,
+    onOpenSearch: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMoonVerify: () -> Unit,
     contentPadding: PaddingValues,
@@ -213,7 +213,7 @@ fun HomeScreen(
                             .padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("默认", "标题", "时长", "评分").forEachIndexed { index, label ->
+                        listOf("随机", "最新", "标题", "时长", "评分").forEachIndexed { index, label ->
                             FilterChip(
                                 selected = state.sortMode == index,
                                 onClick = { viewModel.setSortMode(index) },
@@ -283,6 +283,7 @@ fun HomeScreen(
                                         works = recommended,
                                         blurNsfw = blurNsfw,
                                         onOpenWork = onOpenWork,
+                                        onOpenSearch = onOpenSearch,
                                     )
                                 }
                             }
@@ -315,6 +316,7 @@ fun HomeScreen(
                                 WorkCard(
                                     work = work,
                                     onClick = { onOpenWork(work.id) },
+                                    onCircleClick = { onOpenSearch(work.circleName) },
                                     blurNsfw = blurNsfw,
                                     showSubtitle = true,
                                 )
@@ -338,7 +340,13 @@ fun HomeScreen(
                             }
                         }
                     }
-                    LoadMoreEffect(gridState = gridState, onLoadMore = viewModel::loadMore)
+                    PaginationEffect(
+                        gridState = gridState,
+                        page = state.page,
+                        loading = state.loading || state.loadingMore,
+                        endReached = state.endReached,
+                        onLoadMore = viewModel::loadMore,
+                    )
                 }
             }
         }
@@ -350,6 +358,7 @@ private fun RecommendationSection(
     works: List<com.asmr.player.domain.WorkItem>,
     blurNsfw: Boolean,
     onOpenWork: (Long) -> Unit,
+    onOpenSearch: (String) -> Unit,
 ) {
     Column {
         SectionHeader(
@@ -366,6 +375,7 @@ private fun RecommendationSection(
                 WorkCard(
                     work = work,
                     onClick = { onOpenWork(work.id) },
+                    onCircleClick = { onOpenSearch(work.circleName) },
                     blurNsfw = blurNsfw,
                     showSubtitle = true,
                     modifier = Modifier.width(160.dp),
@@ -376,19 +386,3 @@ private fun RecommendationSection(
     }
 }
 
-@Composable
-private fun LoadMoreEffect(
-    gridState: LazyGridState,
-    onLoadMore: () -> Unit,
-) {
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val info = gridState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 4
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
-}

@@ -33,6 +33,7 @@ fun WorkCard(
     onClick: () -> Unit,
     blurNsfw: Boolean,
     showSubtitle: Boolean = false,
+    onCircleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val translations = LocalMetaTranslations.current
@@ -106,10 +107,18 @@ fun WorkCard(
             Text(
                 text = displayCircle,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = if (onCircleClick != null) Coral else TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onCircleClick != null) {
+                            Modifier.clickable(onClick = onCircleClick)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
             if (work.dlCount > 0) {
                 Spacer(Modifier.width(6.dp))

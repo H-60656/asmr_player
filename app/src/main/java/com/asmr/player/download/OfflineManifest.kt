@@ -3,6 +3,7 @@ package com.asmr.player.download
 import android.content.Context
 import com.asmr.player.domain.AudioOrdering
 import com.asmr.player.domain.AudioTrack
+import com.asmr.player.util.AtomicWrites
 import com.asmr.player.domain.ScriptRef
 import com.asmr.player.domain.WorkDetail
 import com.asmr.player.domain.WorkItem
@@ -35,6 +36,7 @@ data class WorkManifest(
     val tracks: List<ManifestTrack>,
     val upstreamSignature: String,
     val upstreamTotal: Int,
+    val hasSubtitle: Boolean = false,
 ) {
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -52,6 +54,7 @@ data class WorkManifest(
         put("syncedAt", syncedAt)
         put("upstreamSignature", upstreamSignature)
         put("upstreamTotal", upstreamTotal)
+        put("hasSubtitle", hasSubtitle)
         put("tracks", JSONArray().apply {
             tracks.forEach { track ->
                 put(JSONObject().apply {
@@ -106,7 +109,7 @@ object OfflineManifest {
     fun write(context: Context, manifest: WorkManifest): Boolean {
         if (manifest.workId <= 0L) return false
         return runCatching {
-            file(context, manifest.workId).writeText(manifest.toJson().toString())
+            AtomicWrites.text(file(context, manifest.workId), manifest.toJson().toString())
             true
         }.getOrDefault(false)
     }
@@ -139,6 +142,7 @@ object OfflineManifest {
         tracks = tracks.map(::entry),
         upstreamSignature = signature(detail.tracks),
         upstreamTotal = detail.tracks.size,
+        hasSubtitle = detail.work.hasSubtitle,
     )
 
     fun ofWork(work: WorkItem, tracks: List<AudioTrack>): WorkManifest = WorkManifest(
@@ -156,6 +160,7 @@ object OfflineManifest {
         tracks = tracks.map(::entry),
         upstreamSignature = "",
         upstreamTotal = 0,
+        hasSubtitle = work.hasSubtitle,
     )
 
     fun ofTracks(
@@ -180,6 +185,7 @@ object OfflineManifest {
             tracks = tracks.map(::entry),
             upstreamSignature = "",
             upstreamTotal = 0,
+            hasSubtitle = tracks.any { it.scripts.isNotEmpty() },
         )
     }
 
@@ -226,6 +232,7 @@ object OfflineManifest {
         put("language", manifest.language)
         put("coverPath", manifest.coverPath)
         put("nsfw", manifest.nsfw)
+        put("hasSubtitle", manifest.hasSubtitle)
         put("updatedAt", manifest.updatedAt)
     }
 
@@ -272,6 +279,7 @@ object OfflineManifest {
             tracks = tracks,
             upstreamSignature = json.optString("upstreamSignature"),
             upstreamTotal = json.optInt("upstreamTotal"),
+            hasSubtitle = json.optBoolean("hasSubtitle", tracks.any { it.scripts.isNotEmpty() }),
         )
     }
 

@@ -25,15 +25,47 @@ class AsmrBridge(
         encodeDefaults = true
     }
 
-    suspend fun works(page: Int): WorkPageDto =
-        get("/api/works?page=$page").let { json.decodeFromString(it) }
+    suspend fun works(
+        page: Int,
+        order: String? = null,
+        descending: Boolean = true,
+        subtitle: Int? = null,
+    ): WorkPageDto {
+        val query = buildString {
+            append("page=").append(page)
+            if (subtitle != null) append("&subtitle=").append(subtitle)
+            if (!order.isNullOrBlank()) {
+                append("&order=").append(Uri.encode(order))
+                if (order != "random") append("&sort=").append(if (descending) "desc" else "asc")
+            }
+        }
+        return get("/api/works?$query").let { json.decodeFromString(it) }
+    }
 
-    suspend fun popular(page: Int): WorkPageDto =
-        post("/api/recommender/popular", json.encodeToString(PopularRequest(page = page)))
+    suspend fun popular(page: Int, subtitle: Int = 0): WorkPageDto =
+        post("/api/recommender/popular", json.encodeToString(PopularRequest(page = page, subtitle = subtitle)))
             .let { json.decodeFromString(it) }
 
-    suspend fun search(query: String, page: Int): WorkPageDto =
-        get("/api/search/${Uri.encode(query)}?page=$page").let { json.decodeFromString(it) }
+    suspend fun search(
+        query: String,
+        page: Int,
+        order: String? = null,
+        descending: Boolean = true,
+        subtitle: Int? = null,
+    ): WorkPageDto {
+        val params = buildString {
+            append("page=").append(page)
+            if (subtitle != null) append("&subtitle=").append(subtitle)
+            if (!order.isNullOrBlank()) {
+                append("&order=").append(Uri.encode(order))
+                if (order != "random") append("&sort=").append(if (descending) "desc" else "asc")
+            }
+        }
+        return get("/api/search/${encodePath(query)}?$params").let { json.decodeFromString(it) }
+    }
+
+    private fun encodePath(value: String): String =
+        Uri.encode(value, "!\$&'()*+,;=:@-._~")
 
     suspend fun work(id: Long): WorkDto =
         get("/api/work/$id").let { json.decodeFromString(it) }

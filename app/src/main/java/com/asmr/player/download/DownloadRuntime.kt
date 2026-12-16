@@ -23,6 +23,7 @@ object DownloadRuntime {
     @Synchronized
     fun clear(trackHash: String) {
         cancelled.remove(trackHash)
+        paused.remove(trackHash)
     }
 
     @Synchronized

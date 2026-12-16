@@ -304,7 +304,7 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setBaseUrl(url: String) {
         val normalized = BaseUrl.normalize(url)
-        require(url.isBlank() || BaseUrl.isValid(normalized)) { "地址格式不正确（需 https://，http:// 仅限 127.0.0.1 / localhost）" }
+        require(url.isBlank() || BaseUrl.isValid(normalized)) { "地址格式不正确" }
         context.dataStore.edit { it[Keys.BASE_URL] = normalized }
         NetworkFactory.clear()
     }

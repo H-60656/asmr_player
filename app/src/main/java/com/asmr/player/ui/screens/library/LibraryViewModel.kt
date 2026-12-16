@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -69,6 +70,28 @@ class LibraryViewModel(
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _downloadQuery = MutableStateFlow("")
+    val downloadQuery: StateFlow<String> = _downloadQuery.asStateFlow()
+
+    private val _downloadSort = MutableStateFlow(DownloadSort.RECENT)
+    val downloadSort: StateFlow<DownloadSort> = _downloadSort.asStateFlow()
+
+    val visibleDownloadProjects: StateFlow<List<DownloadProject>> =
+        combine(downloadProjects, _downloadQuery, _downloadSort) { projects, query, sort ->
+            val keyword = query.trim()
+            projects
+                .filter { project -> keyword.isBlank() || project.matches(keyword) }
+                .sortedWith(sort.comparator)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setDownloadQuery(value: String) {
+        _downloadQuery.value = value
+    }
+
+    fun setDownloadSort(sort: DownloadSort) {
+        _downloadSort.value = sort
+    }
 
     val downloadedBytes: StateFlow<Long> = library.downloadedBytes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
@@ -116,6 +139,10 @@ class LibraryViewModel(
     fun playDownload(entity: DownloadEntity) {
         viewModelScope.launch {
             val stored = entity.storedLocation()
+            val readable = withContext(Dispatchers.IO) {
+                DownloadStorage.isReadable(com.asmr.player.AsmrApp.instance, stored)
+            }
+            if (!readable) return@launch
             val localUri = if (stored.startsWith("content:")) {
                 Uri.parse(stored)
             } else {
@@ -135,7 +162,9 @@ class LibraryViewModel(
                 putString(PlaybackExtras.KEY_SOURCE_WORK_TITLE, entity.workTitle)
                 putString(PlaybackExtras.KEY_SOURCE_TRACK_TITLE, entity.trackTitle)
                 val scripts = buildList {
-                    if (entity.scriptPath.isNotBlank()) {
+                    if (entity.scriptPath.isNotBlank() &&
+                        DownloadStorage.isReadable(com.asmr.player.AsmrApp.instance, entity.scriptPath)
+                    ) {
                         val url = if (entity.scriptPath.startsWith("content:")) entity.scriptPath
                         else "file://${entity.scriptPath}"
                         add(ScriptRef(url, entity.trackTitle, folders))
@@ -206,9 +235,9 @@ class LibraryViewModel(
 
     fun playProject(project: DownloadProject) {
         viewModelScope.launch {
-            val entries = project.entries.filter { it.state == DownloadState.DONE }
+            val entries = project.readableEntries
             if (entries.isEmpty()) return@launch
-            val tracks = entries.map(::offlineTrack)
+            val tracks = withContext(Dispatchers.IO) { entries.map(::offlineTrack) }
             val resume = library.resumeTrackOf(project.workId)
             val selection = PlaybackScope.select(tracks, resume?.first, resume?.second ?: 0L)
             if (selection.tracks.isEmpty()) return@launch
@@ -230,23 +259,29 @@ class LibraryViewModel(
     fun repairProject(project: DownloadProject) {
         viewModelScope.launch {
             val app = com.asmr.player.AsmrApp.instance
-            val manifest = OfflineManifest.read(app, project.workId)
+            val manifest = withContext(Dispatchers.IO) { OfflineManifest.read(app, project.workId) }
             val remote = repository.detail(project.workId, preferCache = false).getOrNull()
             val expected = remote?.tracks?.takeIf { it.isNotEmpty() } ?: manifest?.audioTracks()
                 ?: return@launch
-            if (remote != null) {
-                val fresh = OfflineManifest.of(remote, remote.tracks)
-                OfflineManifest.write(app, fresh)
-                WorkCache.saveMeta(app, project.workId, OfflineManifest.metaJson(fresh))
-                OfflineCacheSync.ensureAssets(app, fresh)
-            } else {
-                manifest?.let { OfflineCacheSync.ensureAssets(app, it) }
-            }
             val downloads = library.findDownloads(expected.map { it.hash })
-            val missing = expected.filter { track ->
-                val entity = downloads[track.hash]
-                entity == null || entity.state != DownloadState.DONE ||
-                    !DownloadStorage.isReadable(app, entity.storedLocation())
+            val missing = withContext(Dispatchers.IO) {
+                expected.filter { track ->
+                    val entity = downloads[track.hash]
+                    entity == null || entity.state != DownloadState.DONE ||
+                        !DownloadStorage.isReadable(app, entity.storedLocation())
+                }
+            }
+            if (remote != null) {
+                withContext(Dispatchers.IO) {
+                    val fresh = OfflineManifest.of(remote, remote.tracks)
+                    OfflineManifest.write(app, fresh)
+                    WorkCache.saveMeta(app, project.workId, OfflineManifest.metaJson(fresh))
+                    OfflineCacheSync.ensureAssets(app, fresh)
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    manifest?.let { OfflineCacheSync.ensureAssets(app, it) }
+                }
             }
             if (missing.isNotEmpty()) {
                 val cover = remote?.work?.coverPath?.takeIf { it.isNotBlank() }
@@ -255,9 +290,11 @@ class LibraryViewModel(
                 downloadManager.enqueueAll(missing, cover, remote?.work)
             }
             if (remote != null) OfflineCacheSync.markUpstreamSynced(project.workId)
-            OfflineCacheSync.verifyAll(app, library)
-            OfflineCacheSync.repairScriptsNow(app, library, project.workId)
-            OfflineCacheSync.verifyAll(app, library)
+            withContext(Dispatchers.IO) {
+                OfflineCacheSync.verifyAll(app, library)
+                OfflineCacheSync.repairScriptsNow(app, library, project.workId)
+                OfflineCacheSync.verifyAll(app, library)
+            }
         }
     }
 
@@ -307,18 +344,37 @@ data class DownloadProject(
     val total: Int,
     val done: Int,
     val failed: Int,
+    val missing: Int,
     val bytes: Long,
     val scripts: Int,
     val playable: DownloadEntity?,
+    val readableEntries: List<DownloadEntity>,
     val entries: List<DownloadEntity>,
     val nsfw: Boolean,
+    val latestAt: Long,
 ) {
+    val completion: Float
+        get() = if (total == 0) 0f else done.toFloat() / total
+
+    fun matches(keyword: String): Boolean {
+        if (title.contains(keyword, ignoreCase = true)) return true
+        return entries.any {
+            it.trackTitle.contains(keyword, ignoreCase = true) ||
+                it.folders.contains(keyword, ignoreCase = true)
+        }
+    }
+
     companion object {
         fun of(
             workId: Long,
             entries: List<DownloadEntity>,
         ): DownloadProject {
-            val doneEntries = entries.filter { it.state == DownloadState.DONE }
+            val readable = entries.associateWith {
+                DownloadStorage.isReadable(com.asmr.player.AsmrApp.instance, it.storedLocation())
+            }
+            val doneEntries = entries.filter {
+                it.state == DownloadState.DONE && readable[it] == true
+            }
             return DownloadProject(
                 workId = workId,
                 title = entries.first().workTitle,
@@ -326,15 +382,34 @@ data class DownloadProject(
                 total = entries.size,
                 done = doneEntries.size,
                 failed = entries.count { it.state == DownloadState.FAILED },
+                missing = entries.count { it.state == DownloadState.DONE && readable[it] != true },
                 bytes = doneEntries.sumOf { it.totalBytes },
                 scripts = entries.count {
                     it.scriptPath.isNotBlank() &&
                         DownloadStorage.isReadable(com.asmr.player.AsmrApp.instance, it.scriptPath)
                 },
                 playable = doneEntries.firstOrNull(),
+                readableEntries = doneEntries,
                 entries = entries,
                 nsfw = entries.any { it.nsfw },
+                latestAt = entries.maxOfOrNull { it.createdAt } ?: 0L,
             )
         }
     }
+}
+
+enum class DownloadSort(val label: String) {
+    RECENT("最近下载"),
+    TITLE("标题"),
+    SIZE("占用空间"),
+    COMPLETION("完成度");
+
+    val comparator: Comparator<DownloadProject>
+        get() = when (this) {
+            RECENT -> compareByDescending<DownloadProject> { it.latestAt }
+            TITLE -> compareBy<DownloadProject> { it.title.lowercase() }
+            SIZE -> compareByDescending<DownloadProject> { it.bytes }
+            COMPLETION -> compareByDescending<DownloadProject> { it.completion }
+        }
+            .thenByDescending { it.latestAt }
 }

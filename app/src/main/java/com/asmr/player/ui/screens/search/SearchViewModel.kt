@@ -6,6 +6,7 @@ import com.asmr.player.data.prefs.SettingsStore
 import com.asmr.player.data.repo.AsmrRepository
 import com.asmr.player.data.repo.LibraryRepository
 import com.asmr.player.data.translate.MetadataTranslator
+import com.asmr.player.domain.SearchFilters
 import com.asmr.player.domain.SourceId
 import com.asmr.player.domain.WorkItem
 import com.asmr.player.domain.friendlyMessage
@@ -34,6 +35,7 @@ data class SearchUiState(
     val totalCount: Int = 0,
     val endReached: Boolean = false,
     val searched: Boolean = false,
+    val filters: SearchFilters = SearchFilters(),
 )
 
 class SearchViewModel(
@@ -77,10 +79,12 @@ class SearchViewModel(
                             page = 1,
                             totalCount = 0,
                             endReached = false,
-                            searched = query.isNotBlank(),
+                            searched = query.isNotBlank() || it.filters.active,
                         )
                     }
-                    if (query.isNotBlank()) search(query, page = 1, replace = true)
+                    if (query.isNotBlank() || _state.value.filters.active) {
+                        search(query, page = 1, replace = true)
+                    }
                 }
             }
         }
@@ -105,20 +109,44 @@ class SearchViewModel(
         _state.update { it.copy(query = value) }
     }
 
+    fun applyFilters(filters: SearchFilters) {
+        _state.update {
+            it.copy(
+                filters = filters,
+                items = emptyList(),
+                page = 1,
+                totalCount = 0,
+                endReached = false,
+                error = null,
+                searched = it.query.isNotBlank() || filters.active,
+            )
+        }
+        val query = _state.value.query.trim()
+        if (query.isBlank() && !filters.active) return
+        search(query, page = 1, replace = true)
+    }
+
+    fun clearFilters() {
+        applyFilters(SearchFilters())
+    }
+
     fun submit(query: String = _state.value.query) {
         val clean = query.trim()
-        if (clean.isEmpty()) return
+        val filters = _state.value.filters
+        if (clean.isEmpty() && !filters.active) return
         _state.update { it.copy(query = clean, submittedQuery = clean, searched = true) }
-        viewModelScope.launch {
-            val source = currentSource ?: SourceId.fromId(settings.settings.first().sourceId)
-            settings.pushSearch(source, clean)
+        if (clean.isNotEmpty()) {
+            viewModelScope.launch {
+                val source = currentSource ?: SourceId.fromId(settings.settings.first().sourceId)
+                settings.pushSearch(source, clean)
+            }
         }
         search(clean, page = 1, replace = true)
     }
 
     fun loadMore() {
         val current = _state.value
-        if (current.submittedQuery.isBlank()) return
+        if (current.submittedQuery.isBlank() && !current.filters.active) return
         if (current.loading || current.loadingMore || current.endReached) return
         search(current.submittedQuery, page = current.page + 1, replace = false)
     }
@@ -133,18 +161,19 @@ class SearchViewModel(
     private fun search(query: String, page: Int, replace: Boolean) {
         job?.cancel()
         val token = ++generation
+        val filters = _state.value.filters
         _state.update {
             it.copy(loading = replace, loadingMore = !replace, error = null)
         }
         val tokens = tokensOf(query)
         job = viewModelScope.launch {
             val source = currentSource ?: SourceId.fromId(settings.settings.first().sourceId)
-            var result = repository.search(query, page, source)
-            if (tokens.size > 1) {
+            var result = repository.search(query, page, source, filters)
+            if (!filters.active && tokens.size > 1) {
                 // 上游把整串当关键词时常搜不到多标签，退化为首个词再本地做“全部包含”过滤。
                 val first = result.getOrNull()?.items.orEmpty().filter { matchesAll(it, tokens) }
                 if (page == 1 && first.isEmpty()) {
-                    result = repository.search(tokens.first(), page, source)
+                    result = repository.search(tokens.first(), page, source, filters)
                 }
             }
             // 淘汰的旧请求（用户已提交新关键词）不允许再写回状态，
@@ -152,7 +181,11 @@ class SearchViewModel(
             if (token != generation) return@launch
             result
                 .onSuccess { pageData ->
-                    val filtered = if (tokens.size > 1) pageData.items.filter { matchesAll(it, tokens) } else pageData.items
+                    val filtered = if (!filters.active && tokens.size > 1) {
+                        pageData.items.filter { matchesAll(it, tokens) }
+                    } else {
+                        pageData.items
+                    }
                     _state.update { current ->
                         val merged = if (replace) filtered else current.items + filtered
                         val distinct = merged.distinctBy { it.id }
@@ -161,7 +194,7 @@ class SearchViewModel(
                             loading = false,
                             loadingMore = false,
                             page = page,
-                            totalCount = pageData.totalCount,
+                            totalCount = if (!filters.active && tokens.size > 1) 0 else pageData.totalCount,
                             endReached = pageData.items.isEmpty() ||
                                 (pageData.totalCount > 0 && distinct.size >= pageData.totalCount),
                         )

@@ -56,11 +56,9 @@ data class ScriptRef(
 fun List<ScriptRef>.orderedForPlayback(): List<ScriptRef> =
     sortedWith(compareBy({ it.language.rank }, { it.folders.joinToString("/") }, { it.title }))
 
-private val audioExtensions = setOf("wav", "mp3", "m4a", "flac", "ogg", "opus", "aac")
-
 fun scriptTitleKey(title: String): String {
     var key = title.substringBeforeLast('.').substringBefore('：').substringBefore(':').trim()
-    if (key.substringAfterLast('.', "").lowercase() in audioExtensions) {
+    if (key.substringAfterLast('.', "").lowercase() in AudioFormats.audioExtensions) {
         key = key.substringBeforeLast('.').trim()
     }
     return key

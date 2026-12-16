@@ -150,6 +150,7 @@ fun AppRoot(app: AsmrApp) {
                             viewModel = viewModel(factory = VmFactory.home(app)),
                             blurNsfw = settings.blurNsfw,
                             onOpenWork = { navController.navigate(Routes.detail(it)) },
+                            onOpenSearch = { navController.navigate(Routes.search(it)) },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                             onOpenMoonVerify = {
                                 context.startActivity(Intent(context, MoonVerifyActivity::class.java))

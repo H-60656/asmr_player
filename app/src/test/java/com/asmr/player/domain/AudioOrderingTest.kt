@@ -66,6 +66,98 @@ class AudioOrderingTest {
     }
 
     @Test
+    fun sortsChapterAndTrackLabelsWithoutSeparators() {
+        val tracks = listOf(track("Chapter10"), track("Chapter2"), track("Chapter01"), track("Track03"))
+        assertEquals(
+            listOf("Chapter01", "Chapter2", "Track03", "Chapter10"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsDiscAndTrackPrefixes() {
+        val tracks = listOf(track("Disc1 Track10"), track("Disc1 Track02"), track("Disc2 Track01"))
+        assertEquals(
+            listOf("Disc1 Track02", "Disc1 Track10", "Disc2 Track01"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsLetterNumberedTracks() {
+        val tracks = listOf(track("A10"), track("B02"), track("A01"))
+        assertEquals(
+            listOf("A01", "B02", "A10"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsOpeningAndEndingNumberedTracks() {
+        val tracks = listOf(track("ED02"), track("OP01"), track("BGM03"))
+        assertEquals(
+            listOf("OP01", "ED02", "BGM03"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsJapaneseCounterTitles() {
+        val tracks = listOf(track("第10話"), track("第一話"), track("第2話"))
+        assertEquals(
+            listOf("第一話", "第2話", "第10話"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsJapaneseTrackLabels() {
+        val tracks = listOf(track("トラック10"), track("トラック2"), track("トラック01"))
+        assertEquals(
+            listOf("トラック01", "トラック2", "トラック10"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsFullWidthJapaneseNumbers() {
+        val tracks = listOf(track("トラック１０"), track("トラック２"), track("トラック０１"))
+        assertEquals(
+            listOf("トラック０１", "トラック２", "トラック１０"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsFullWidthLetterTracks() {
+        val tracks = listOf(track("Ａ１０"), track("Ａ０１"), track("Ａ０２"))
+        assertEquals(
+            listOf("Ａ０１", "Ａ０２", "Ａ１０"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun sortsJapanesePreludeAndExtras() {
+        val tracks = listOf(track("特典"), track("第2話"), track("前編"), track("第1話"))
+        assertEquals(
+            listOf("前編", "第1話", "第2話", "特典"),
+            AudioOrdering.apply(tracks, false).map { it.title },
+        )
+    }
+
+    @Test
+    fun tagUsesExtendedAudioExtensions() {
+        assertEquals("AAC", AudioOrdering.tag(track("no hint", url = "https://cdn/a.aac?sign=x")))
+        assertEquals("AIFF", AudioOrdering.tag(track("no hint", url = "https://cdn/a.AIFF?sign=x")))
+    }
+
+    @Test
+    fun doesNotTreatWordWaveAsWavQuality() {
+        assertEquals("", AudioOrdering.tag(track("waves 1", url = "https://cdn/a")))
+    }
+
+    @Test
     fun sortsDateTitlesNaturally() {
         val tracks = listOf(track("2026.08.10 玩具"), track("2026.07.30 倒数"), track("2026.08.02 喉咙"))
         assertEquals(
@@ -133,7 +225,10 @@ class AudioOrderingTest {
     fun noSeVersionScoresLower() {
         val normal = track("normal", group = "FLAC", url = "https://cdn/a.flac")
         val noSe = track("无SE", group = "FLAC", url = "https://cdn/a.flac")
+        val japaneseNoSe = track("SEなし", group = "FLAC", url = "https://cdn/a.flac")
         assertTrue(AudioOrdering.score(normal) > AudioOrdering.score(noSe))
+        assertTrue(AudioOrdering.score(normal) > AudioOrdering.score(japaneseNoSe))
+        assertTrue(AudioOrdering.tag(japaneseNoSe).contains("无SE"))
     }
 
     @Test

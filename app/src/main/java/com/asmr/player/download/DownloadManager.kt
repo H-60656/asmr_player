@@ -73,7 +73,7 @@ class DownloadManager(
     }
 
     fun delete(entity: DownloadEntity) {
-        DownloadRuntime.clear(entity.trackHash)
+        DownloadRuntime.cancel(entity.trackHash)
         scope.launch { library.deleteDownload(entity) }
     }
 

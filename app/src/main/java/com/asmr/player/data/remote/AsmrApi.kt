@@ -9,7 +9,12 @@ import retrofit2.http.Query
 interface AsmrApi {
 
     @GET("api/asmr/works")
-    suspend fun works(@Query("page") page: Int = 1): WorkPageDto
+    suspend fun works(
+        @Query("page") page: Int = 1,
+        @Query("order") order: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("subtitle") subtitle: Int? = null,
+    ): WorkPageDto
 
     @POST("api/recommender/popular")
     suspend fun popular(@Body body: PopularRequest): WorkPageDto
@@ -18,6 +23,9 @@ interface AsmrApi {
     suspend fun search(
         @Query("query") query: String,
         @Query("page") page: Int = 1,
+        @Query("order") order: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("subtitle") subtitle: Int? = null,
     ): WorkPageDto
 
     @GET("api/asmr/work/{id}")

@@ -1,6 +1,7 @@
 package com.asmr.player.ui.screens.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -225,7 +226,8 @@ fun DetailContent(
                         Text(
                             text = detail.work.circleName,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
+                            color = Coral,
+                            modifier = Modifier.clickable { onTagClick(detail.work.circleName) },
                         )
                         if (originalLanguage != null && originalTitle != null) {
                             Spacer(Modifier.height(4.dp))

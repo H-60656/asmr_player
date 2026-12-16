@@ -1,3 +1,78 @@
+## v3.6.0
+
+- 新增 Kikoeru/KikoFlu 风格高级搜索：支持包含/排除标签、声优、社团、最低评分、仅看有字幕、排序与升降序；ASMR.one 通过 `$tag:$`、`$-tag:$`、`$va:$`、`$circle:$`、`$rate:$` 路径表达式交给上游，排序使用 `order` / `sort` / `subtitle`
+- 搜索页新增筛选面板、已启用筛选提示；空关键词也可只按筛选条件或排序浏览，触底分页同步沿用筛选参数
+- 离线下载库新增作品标题/音轨标题搜索，以及最近下载、标题、占用空间、完成度排序；清空搜索即可恢复全部下载
+- 字幕解析新增 SBV、TTML/DFXP、SubViewer `.sub`、MicroDVD `.sub`，并纳入资源扫描的字幕扩展名；`.idx` 为二进制 VobSub 索引，仍不承诺文本解析
+- 版本提升至 `3.6.0` / `versionCode 154`；JVM 单测 184 个全绿；Lint 0 error / 37 warning；Debug APK 已构建
+- 未完成真实验收的部分：`api.asmr.one` 直连仍报 TLS `unexpected eof while reading`，筛选表达式与排序参数来自 ASMRManager 1.2.0 源码，未用真实响应确认；当前离线环境无 Android 设备/模拟器，筛选面板、下载搜索排序和新增字幕格式未做设备级回归
+
+## v3.5.66
+
+- 缓存写入改为原子替换：`WorkCache` 元数据/字幕/封面、`WorkDetailCache` 详情、`OfflineManifest` 清单统一走临时文件 + `ATOMIC_MOVE`，进程在写入瞬间被杀时不再留下半截 JSON 或半张图片
+- 原子写入使用唯一临时文件名，避免并发写同一路径互相覆盖；临时文件写入后 `fsync`，再替换目标
+- 下载落盘后、写入完成记录前再次检查取消标记：删除正在下载的单条记录时，已写出的文件会被回收，不再在删除后继续登记为完成
+- 新增 `AtomicWritesTest`，覆盖覆盖旧文件、写入新文件、无临时文件残留
+- 在 Windows 侧已连接 Android 设备上完成 v3.5.65 安装与启动回归：`versionCode 152` / `versionName 3.5.65` 安装成功，冷启动进入首页；该设备为 `x86_64` 且 `primaryCpuAbi=arm64-v8a`，日志显示 BoringSSL 隧道握手失败，未取得真实上游数据
+- 单元测试 175 个全绿；Lint 0 error / 37 warning；v3.5.66 APK 已构建（versionCode 153）
+
+## v3.5.65
+
+- 下载资料库改为按真实文件判定完成：`DownloadProject` 在 IO 线程检查每条的音频/字幕可读性，磁盘上被系统清理或用户删除的文件不再计入“已下载”，进度条和完成数同步修正
+- 下载项目新增“文件已丢失”提示：状态行会显示缺失条数，点击项目不会再构建包含缺失文件的队列；可继续用“修复”补下缺失音轨
+- 单条下载的本地播放先校验文件可读性，文件丢失时直接返回，不再交给播放器后报错；项目播放复用 IO 线程预计算的可读条目，避免主线程逐条查询
+- 修复删除单个下载记录时不停止正在运行的任务：`DownloadManager.delete` 从清理取消标记改为发送取消信号，避免删除后当前任务继续写回文件或记录
+- “修复项目”的清单读取、文件校验、清单写回和缓存校验移到 IO 线程，减少下载库页面卡顿
+- 多标签搜索结果不再显示错误的上游总数：词条被本地“全部包含”过滤后显示已加载数量，避免“共 N 条”与实际列表不一致
+- 单元测试 173 个全绿；Lint 0 error / 37 warning；v3.5.65 APK 已构建（versionCode 152）
+- 说明：本机无 Android 真机/模拟器，文件被删除后的下载库状态、项目修复和播放拦截未做设备级回归
+
+## v3.5.64
+
+- 修复首页与搜索的触底分页：近底加载改为按页码、加载状态和结束状态重新触发，筛选后列表稀疏时不会停在已加载页
+- 修复字幕缓存只增不减：`WorkCache.hasSubtitle` 改为显式可空，上游或详情返回无字幕时可清除旧值；离线清单和元数据同步保留 `hasSubtitle`
+- 修复离线清单元数据丢失字幕标记：`WorkManifest` 增加并持久化 `hasSubtitle`，旧清单按轨道字幕回填
+- 修复断点续传在服务器不返回 `Content-Length` 时误判“响应体不完整”：优先使用 `Content-Range` 总长度，其次使用记录的文件总大小
+- 修复刷新后旧推荐请求继续运行：切换排序、字幕筛选或来源时同步取消推荐任务
+- 修复详情/列表缓存读写阻塞主线程：缓存读写移到 IO 线程，`WorkCache` 元数据读改写串行化
+- 修复删除暂停下载后暂停状态残留：`DownloadRuntime.clear` 同时清理暂停与取消标记
+- 单元测试 173 个全绿；Lint 0 error / 37 warning；v3.5.64 APK 已构建（versionCode 151）
+
+## v3.5.63
+
+- 首页“有字幕”筛选改为向上游 `/api/works` 发送 `subtitle=1`，切换筛选时清空当前列表、推荐和分页状态并重新请求，不再只过滤已加载的一页
+- 排序与字幕筛选同时生效：请求仍带 `order` / `sort`，并附带 `subtitle`；上游拒绝参数时回退普通列表
+- 首页推荐的上游请求同步使用 `PopularRequest.subtitle`，有字幕筛选下只请求上游返回的有字幕作品
+- 上游 `subtitle` 只有布尔开关（0/1），没有“无字幕”查询值；“无字幕”仍按上游返回的 `has_subtitle` 字段排除，不靠文件名或本地扫描猜测
+- 单元测试 168 个全绿；Lint 0 error / 37 warning；v3.5.63 APK 已构建（versionCode 150）
+
+## v3.5.62
+
+- `AudioFormats.normalizeText` 统一处理全角 ASCII 和全角空格，`ＳＥ０１Ａ`、`Ｔｒａｃｋ　０１` 等日文/全角命名可正常识别
+- 音轨序号增加日文标签 `トラック`、`パート`、`ディスク`、`シーン`、`番号`、`ファイル` 和日文序数 `第一話`、`第一幕`、`第一回` 等
+- 日文前后篇与特典按播放顺序处理：`前編`、`プロローグ`、`オープニング`、`上巻` 置前，`後編`、`エピローグ`、`エンディング`、`下巻`、`最終話`、`おまけ`、`特典` 置后
+- 日文无 SE 标签补充 `SEなし`、`SE無し`、`効果音なし`、`効果音無し`、`ノーSE`、`エフェクトなし`
+- 日文音质标签补充 `ロスレス`、`ハイレゾ`、`高音質`、`最高音質` 的加权，不把它们误标成具体扩展名
+- 单元测试 167 个全绿；Lint 0 error / 37 warning；v3.5.62 APK 已构建（versionCode 149）
+
+## v3.5.61
+
+- 新增统一音轨格式识别 `AudioFormats`，覆盖 `wav/mp3/flac/m4a/m4b/aac/ogg/opus/aiff/aif/dsf/ape/wma/alac/amr`，本地扫描、下载命名和排序共用同一套扩展名
+- 音轨序号识别补充 `Chapter01`、`Track03`、`Disc1 Track02`、`Vol.1`、`No.1`、`A01` 等无分隔或字母编号格式，并保留 `S01E02`、中文序号和日期标题
+- 音质标签改为按完整词匹配，避免把 `waves` 误判为 WAV；扩展名缺失时才回退标题/文件夹文本，并支持 AAC、AIFF、DSF 等标签
+- 音轨文件名清理支持堆叠扩展名和大小写 hex hash 前缀，减少本地导入标题残留 `flac`、`vtt` 或 `ABCDEF..._` 前缀
+- 单元测试 161 个全绿；Lint 0 error / 37 warning；v3.5.61 APK 已构建（versionCode 148，MD5 `66c71e566b7aab36ca7a20040dfca3d3`）
+- 说明：本机无 Android 真机/模拟器，音轨排序和本地导入的实际目录未做真机回归
+
+## v3.5.60
+
+- 首页默认排序改为“随机”，切换排序时会清空当前列表并重新向资源站发起请求，不再只对本地已有列表重排
+- ASMR.one 请求接入 `order` / `sort` 参数：随机用 `order=random`，最新用 `release desc`，评分用 `rate_average_2dp desc`；上游拒绝排序参数时回退默认列表
+- 非 ASMR.one 源或不支持随机排序时，首页首屏和翻页结果在客户端打乱，缓解每次打开都是同一批作品的问题
+- 首页和详情页的社团名改为可点击标签，点击后按社团名进入搜索
+- 单元测试 150 个全绿；Lint 0 error / 37 warning；v3.5.60 APK 已构建
+- 说明：本机无 Android 真机/模拟器，随机排序、排序切换重请求和社团点击未做真机点击回归
+
 ## v3.5.59
 
 - 优化本地已下载内容的打开速度：下载项目整行点击不再在主线程逐条做文件可读性过滤，直接按 DONE 记录建队列
@@ -588,18 +663,14 @@ Kotlin/OkHttp 实现直接访问上游，不需要在电脑上另外跑 Python �
 
 | 模块 | 说明 |
 | --- | --- |
-| 数据源 | 三个资源站可在设置页切换：ASMR.one（内置 ECH 直连）、ASMR Hentai（`newapi.asmrhentai.net`）、ASMR Moon（`asmrmoon.com` 的 AList 接口，需应用内过人机验证）；三者作品 ID 分属不同命名空间，缓存、书签、下载互不串号 |
-| 浏览 | 首页双列瀑布流，分页加载，NSFW 封面可模糊，下拉刷新 |
-| 搜索 | 关键词搜索 + 按数据源分别保存的最近搜索记录 |
-| 详情 | 封面渐变头图、标签/声优/社团、按版本组（音效标签）分组，可筛选音轨 |
+| 浏览 | 首页双列瀑布流，分页加载，NSFW 封面可模糊 |
+| 搜索 | 关键词搜索 + 最近搜索记录 |
+| 详情 | 封面渐变头图、标签/声优/社团、按文件夹（WAV / 无SE 等）筛选音轨 |
 | 后台播放 | `MediaSessionService`，通知栏控制、锁屏控制、耳机线控、音频焦点 |
-| 收藏 / 历史 | Room 落库，历史记录播放进度，可续播；已下载作品优先走本地 |
-| 离线下载 | 前台 `dataSync` 服务流式下载，`.part` 临时文件，通知栏进度，下载完成自动优先本地播放，可限「仅 WiFi / 有线」 |
+| 收藏 / 历史 | Room 落库，历史记录播放进度，可续播 |
+| 离线下载 | 前台 `dataSync` 服务流式下载，`.part` 临时文件，通知栏进度，下载完成自动优先本地播放 |
 | 睡眠定时 | 15/30/45/60 分钟，播完当前音轨停止，可 6 秒音量淡出 |
-| 播放控制 | 0.5×–2.0× 倍速、单曲/列表循环、随机、队列面板、进度拖动、A-B 循环 |
-| 音效 | 音量增益 0–12 dB 与低音增强/人声清晰/夜间柔和预设，随 audio session 重建效果器 |
-| 字幕 / 翻译 | 台本与字幕按时间轴高亮；在线翻译（OpenAI 兼容 / DeepL / 百度 / Google）与随包的 Bergamot 离线引擎（ja→en→zh），支持系统级悬浮歌词 |
-| 书签 / 统计 | 单曲最多 100 个时间点书签；后台按实际播放时间累计总时长与当日时长，设置页看近 7 天柱状图 |
+| 播放控制 | 0.5×–2.0× 倍速、单曲/列表循环、随机、队列面板、进度拖动 |
 
 ---
 
@@ -619,11 +690,8 @@ app/src/main/cpp/
 app/src/main/java/com/asmr/player/data/remote/
 ├── EchNative.kt            # JNI 声明（open/status/header/read/close）
 ├── EchTunnel.kt            # 本地回环代理 + ECHConfigList 获取与缓存
-├── Upstream.kt             # Cloudflare 节点 IP 池 + 三源 Referer
+├── Upstream.kt             # Cloudflare 节点 IP 池
 ├── AsmrBridge.kt           # 接口调用（走隧道）
-├── AsmrHentaiSource.kt     # asmrhentai.net 直连数据源
-├── AsmrMoonSource.kt       # asmrmoon.com 的 AList 接口数据源
-├── MoonCookieStore.kt      # 人机验证后的 cf_clearance 共享给 OkHttp
 ├── SourceRouter.kt         # 内置通道优先 + 备用接口并行
 └── Network.kt              # BaseUrl / ApiUrls
 ```
@@ -646,9 +714,7 @@ Repository → OkHttp / ExoPlayer / Coil
 - **所有资源同一条链路**：接口 JSON、封面、音频、离线下载都改写成 `127.0.0.1` 的隧道地址，
   Range 请求由 JNI 透传给上游，ExoPlayer 拖动进度、Coil 取图都不受影响。
 - **兜底**：native 库加载失败或隧道未就绪时，`EchTunnel.wrap()` 原样返回上游 URL，退回普通直连；
-  仍不通时再走「设置 → 备用接口地址」里的自建 asmr-api。备用接口只接受 **https://**
-  （`res/xml/network_security_config.xml` 默认全禁明文，只放行 `127.0.0.1` / `localhost`），
-  填局域网 `http://192.168.x.x:8765` 会被 `BaseUrl.isValid` 当场拒绝并提示换 https。
+  仍不通时再走「设置 → 备用接口地址」里的自建 asmr-api。
 
 接口端点（与原 Python 服务等价）：
 
@@ -675,18 +741,6 @@ Repository → OkHttp / ExoPlayer / Coil
    请用 `adb logcat -s AsmrEch` 抓 native 日志反馈。
 5. **WAV 音轨体积大**：单轨常见 300–900 MB，建议先下载再听。
 6. **内容分级**：提供 NSFW 封面模糊开关，未做年龄门槛。
-7. **离线翻译的模型是运行时下载的**：`assets/bergamot/` 里只有 WASM 引擎与 `registry.json`，
-   ja→en / en→zh 两对模型首次启用时才从 `firefox-settings-attachments.cdn.mozilla.net` 拉取
-   （六个 `.zst`，压缩合计约 69 MB，解压后约 102 MB），落到 `filesDir/bergamot/models` 并按
-   `BergamotEngine.kt` 里逐一写死的 size / bytes / sha256 校验；因此「离线」指的是不走翻译
-   API，不是首次可用前不需要网络。
-8. **明文只留本机回环**：`res/xml/network_security_config.xml` 是 base 全禁 + 仅放行
-   `127.0.0.1` / `localhost`，`AndroidManifest.xml` 里 `usesCleartextTraffic="false"`。
-   备用接口必须是 `https://`，局域网纯 HTTP 自建服务不支持。
-9. **三个资源站各有一套接口**：ASMR.one 走 ECH 隧道，Hentai 走 `newapi.asmrhentai.net` 直连，
-   Moon 走 `asmrmoon.com` 的 AList 接口。Moon 在根域上会弹 Cloudflare 人机验证，App 只提供
-   应用内验证页（`MoonVerifyActivity`）把人做完的 `cf_clearance` 转给 OkHttp，不绕过验证；
-   未验证时首页与搜索只显示降级提示。
 
 ---
 
@@ -726,25 +780,23 @@ cp -r include <项目>/app/src/main/cpp/boringssl/
 
 ```
 AsmrPlayer/
-├── app/src/main/assets/bergamot/   # Bergamot 离线翻译引擎（WASM + JS，随包 5.2 MB）
 ├── app/src/main/java/com/asmr/player/
 │   ├── AsmrApp.kt                 # Application：DataStore / Room / 仓库 / Coil ImageLoader
 │   ├── MainActivity.kt            # 启动页、沉浸式状态栏、通知权限
 │   ├── data/
-│   │   ├── remote/                # 内置接口层（ECH / Hentai / Moon 三个数据源）
-│   │   ├── prefs/SettingsStore.kt # DataStore：备用接口地址、音效、倍速、循环模式
-│   │   ├── local/                 # Room：收藏 / 历史 / 下载 / 书签 / 收听统计 / 元数据译文
-│   │   ├── translate/             # 在线翻译 + BergamotEngine 离线引擎
+│   │   ├── remote/                # 内置接口层（见上）
+│   │   ├── prefs/SettingsStore.kt # DataStore：备用接口地址、模糊开关、倍速、循环模式
+│   │   ├── local/                 # Room：收藏 / 历史 / 下载
 │   │   └── repo/                  # AsmrRepository（直连+备用） / LibraryRepository
-│   ├── domain/                    # WorkItem / AudioTrack / WorkDetail / SourceId / 错误文案
-│   ├── player/                    # PlaybackService、MediaController 封装、睡眠定时、队列、A-B 循环
+│   ├── domain/                    # WorkItem / AudioTrack / WorkDetail / 错误文案
+│   ├── player/                    # PlaybackService、MediaController 封装、睡眠定时、队列
 │   ├── download/                  # 下载服务与文件命名
 │   └── ui/
 │       ├── nav/AppRoot.kt         # 底部四 tab + MiniPlayer + 路由
-│       ├── screens/               # home / search / detail / player / library / settings / moon
+│       ├── screens/               # home / search / detail / player / library / settings
 │       ├── components/            # 封面、作品卡、音轨行、MiniPlayer…
 │       └── theme/                 # 深色 Material3，珊瑚色主色 #FF9E80
-├── app/src/main/res/              # 图标、启动主题、FileProvider 路径、network_security_config
+├── app/src/main/res/              # 图标、启动主题、FileProvider 路径
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 └── gradle/wrapper/
 ```
@@ -755,13 +807,11 @@ AsmrPlayer/
 
 | 权限 | 用途 |
 | --- | --- |
-| INTERNET / ACCESS_NETWORK_STATE | 访问上游接口与音频流；判断当前是否 WiFi / 有线以支持「仅 WiFi 下载」 |
+| INTERNET / ACCESS_NETWORK_STATE | 访问上游接口与音频流 |
 | FOREGROUND_SERVICE + MEDIA_PLAYBACK | 后台播放 |
 | FOREGROUND_SERVICE_DATA_SYNC | 离线下载 |
 | POST_NOTIFICATIONS | 播放/下载通知（Android 13+ 运行时申请） |
 | WAKE_LOCK | 熄屏继续播放 |
-| READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE(≤32) | 从本地导入音轨与字幕 |
-| SYSTEM_ALERT_WINDOW | 系统级悬浮歌词（可选，需用户在系统设置里授权） |
 
 ---
 

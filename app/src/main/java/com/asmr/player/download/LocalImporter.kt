@@ -13,6 +13,7 @@ import com.asmr.player.data.local.storedLocation
 import com.asmr.player.data.local.WorkCache
 import com.asmr.player.data.repo.LibraryRepository
 import com.asmr.player.data.script.ScriptTextDecoder
+import com.asmr.player.domain.AudioFormats
 import com.asmr.player.domain.AudioOrdering
 import com.asmr.player.domain.AudioTrack
 import com.asmr.player.domain.ScriptRef
@@ -27,9 +28,7 @@ import java.security.MessageDigest
 
 object LocalImporter {
 
-    private val audioExt = setOf("wav", "mp3", "flac", "m4a", "ogg", "opus", "aac")
     private val coverNames = setOf("cover.jpg", "cover.jpeg", "cover.png", "cover.webp")
-    private val scriptExt = setOf("lrc", "srt", "vtt", "ass", "ssa", "txt")
     private val scanMutex = Mutex()
 
     private data class Entry(val name: String, val size: Long, val path: String, val uri: String, val modified: Long = 0L)
@@ -272,6 +271,7 @@ object LocalImporter {
             tracks = manifestTracks,
             upstreamSignature = manifest?.upstreamSignature.orEmpty(),
             upstreamTotal = manifest?.upstreamTotal ?: manifestTracks.size,
+            hasSubtitle = manifest?.hasSubtitle == true || localScripts.isNotEmpty(),
         )
         OfflineManifest.write(context, resolved)
         WorkCache.saveLibraryMeta(
@@ -284,6 +284,7 @@ object LocalImporter {
             language = resolved.language,
             coverPath = resolved.coverPath,
             nsfw = resolved.nsfw,
+            hasSubtitle = localScripts.isNotEmpty(),
         )
 
         val hashes = manifestTracks.map { it.hash }
@@ -339,7 +340,7 @@ object LocalImporter {
         tracks: List<Pair<ManifestTrack, Entry>>,
         entries: List<Entry>,
     ): Map<String, String> {
-        val scripts = entries.filter { it.name.substringAfterLast('.', "").lowercase() in scriptExt }
+        val scripts = entries.filter { it.name.substringAfterLast('.', "").lowercase() in AudioFormats.subtitleExtensions }
         if (scripts.isEmpty()) return emptyMap()
         var matched = tracks.map { (track, audio) ->
             track to scriptFor(audio, scripts)
@@ -411,15 +412,9 @@ object LocalImporter {
             ScriptTextDecoder.decode(File(entry.path).readBytes())
         }
 
-    private fun isAudio(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in audioExt
+    private fun isAudio(name: String): Boolean = AudioFormats.isAudio(name)
 
-    private fun trackTitle(name: String): String {
-        val base = TrackNames.stripExtensions(name)
-        val prefix = base.substringBefore('_')
-        return if (prefix.length == 12 && prefix.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
-            base.substringAfter('_', base)
-        } else base
-    }
+    private fun trackTitle(name: String): String = TrackNames.stripHashPrefix(name)
 
     private fun locationOf(entry: Entry): String = entry.uri.ifBlank { entry.path }
 

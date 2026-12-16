@@ -1,6 +1,7 @@
 package com.asmr.player.data.remote
 
 import com.asmr.player.data.local.MoonPathIndex
+import com.asmr.player.domain.AudioFormats
 import com.asmr.player.domain.SourceId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -139,7 +140,7 @@ class AsmrMoonSource(
         val dirs = entries.filter { it.isDir }
         val files = entries.filterNot { it.isDir }
         val subtitles = files.filter { extension(it.name) in SUBTITLE_EXTENSIONS }
-        val audios = files.filter { extension(it.name) in AUDIO_EXTENSIONS }
+        val audios = files.filter { extension(it.name) in AudioFormats.audioExtensions }
         val cover = if (collectCover) files.firstOrNull { extension(it.name) in IMAGE_EXTENSIONS } else null
 
         val coverUrl = cover?.let { rawUrl(join(path, it.name), it.sign) }
@@ -447,7 +448,6 @@ class AsmrMoonSource(
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         private val JSON_MEDIA = "application/json;charset=UTF-8".toMediaType()
-        private val AUDIO_EXTENSIONS = setOf("wav", "mp3", "m4a", "flac", "ogg", "opus", "aac", "wma", "aiff")
         private val SUBTITLE_EXTENSIONS = setOf("lrc", "srt")
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "avif")
         private val ADMIN_ROOTS = setOf("使用说明", "说明", "README.md", "readme.md")

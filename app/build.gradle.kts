@@ -15,8 +15,8 @@ android {
         applicationId = "com.asmr.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 146
-        versionName = "3.5.59"
+        versionCode = 154
+        versionName = "3.6.0"
         vectorDrawables.useSupportLibrary = true
         ndk {
             abiFilters += "arm64-v8a"

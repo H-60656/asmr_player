@@ -17,6 +17,7 @@ import com.asmr.player.data.script.ScriptTextDecoder
 import com.asmr.player.domain.AudioTrack
 import com.asmr.player.domain.ScriptLanguage
 import com.asmr.player.domain.ScriptRef
+import com.asmr.player.domain.SearchFilters
 import com.asmr.player.domain.SourceId
 import com.asmr.player.domain.WorkDetail
 import com.asmr.player.domain.WorkItem
@@ -56,26 +57,49 @@ class AsmrRepository(
 
     private val detailBrokenUntil = AtomicLong(0L)
 
-    suspend fun works(page: Int, source: SourceId): Result<WorkPage> {
+    suspend fun works(
+        page: Int,
+        source: SourceId,
+        order: String? = null,
+        descending: Boolean = true,
+        subtitle: Int? = null,
+    ): Result<WorkPage> {
         if (source == SourceId.ASMR_HENTAI) {
             return resultOf { hentai.works(page).toPage() }.onSuccess { cachePage(it) }
         }
         if (source == SourceId.ASMR_MOON) {
             return resultOf { moon.works(page).toPage() }.onSuccess { cachePage(it) }
         }
-        return resultOf {
+        val result = resultOf {
             router.call(
-                direct = { works(page) },
-                proxy = { works(page) },
+                direct = { works(page, order, descending, subtitle) },
+                proxy = { works(page, order, sort = sortOf(order, descending), subtitle = subtitle) },
             ).toPage()
-        }.onSuccess { cachePage(it) }
+        }
+        if (result.isFailure && (!order.isNullOrBlank() || subtitle != null)) {
+            return resultOf {
+                router.call(direct = { works(page) }, proxy = { works(page) }).toPage()
+            }.onSuccess { cachePage(it) }
+        }
+        return result.onSuccess { cachePage(it) }
     }
 
-    suspend fun search(query: String, page: Int, source: SourceId): Result<WorkPage> {
-        searchWorkId(query, source, page)?.let { id ->
-            detail(id).getOrNull()?.let { detail ->
-                return Result.success(WorkPage(items = listOf(detail.work), page = 1, totalCount = 1))
+    suspend fun search(
+        query: String,
+        page: Int,
+        source: SourceId,
+        filters: SearchFilters = SearchFilters(),
+    ): Result<WorkPage> {
+        val advanced = filters.active
+        if (!advanced) {
+            searchWorkId(query, source, page)?.let { id ->
+                detail(id).getOrNull()?.let { detail ->
+                    return Result.success(WorkPage(items = listOf(detail.work), page = 1, totalCount = 1))
+                }
             }
+        }
+        if (advanced && query.isBlank() && source != SourceId.ASMR_ONE) {
+            return works(page, source)
         }
         if (source == SourceId.ASMR_HENTAI) {
             return resultOf { hentai.search(query, page).toPage() }.onSuccess { cachePage(it) }
@@ -83,15 +107,41 @@ class AsmrRepository(
         if (source == SourceId.ASMR_MOON) {
             return resultOf { moon.search(query, page).toPage() }.onSuccess { cachePage(it) }
         }
+        val expression = if (advanced) filters.queryExpression(query) else query
+        val order = filters.order.apiValue.takeIf { advanced }
+        val subtitle = if (advanced && filters.subtitleOnly) 1 else null
+        if (advanced && expression.isBlank()) {
+            return works(page, source, order, filters.descending, subtitle)
+        }
         return resultOf {
             router.call(
-                direct = { search(query, page) },
-                proxy = { search(query, page) },
+                direct = {
+                    search(
+                        query = expression,
+                        page = page,
+                        order = order,
+                        descending = filters.descending,
+                        subtitle = subtitle,
+                    )
+                },
+                proxy = {
+                    search(
+                        query = expression,
+                        page = page,
+                        order = order,
+                        sort = sortOf(order, filters.descending),
+                        subtitle = subtitle,
+                    )
+                },
             ).toPage()
         }.onSuccess { cachePage(it) }
     }
 
-    suspend fun recommendations(favoriteCodes: List<String>, source: SourceId): Result<List<WorkItem>> {
+    suspend fun recommendations(
+        favoriteCodes: List<String>,
+        source: SourceId,
+        subtitle: Int = 0,
+    ): Result<List<WorkItem>> {
         if (source == SourceId.ASMR_HENTAI) {
             return resultOf { hentai.recommendations(favoriteCodes).map { it.toWorkItem() } }
         }
@@ -100,8 +150,8 @@ class AsmrRepository(
         }
         return resultOf {
             val page: com.asmr.player.data.remote.WorkPageDto = router.call(
-                direct = { popular(1) },
-                proxy = { popular(PopularRequest(page = 1)) },
+                direct = { popular(1, subtitle) },
+                proxy = { popular(PopularRequest(page = 1, subtitle = subtitle)) },
             )
             page.works.map { it.toWorkItem() }
         }
@@ -112,7 +162,9 @@ class AsmrRepository(
         if (SourceId.isMoon(id)) return moonDetail(id, preferCache)
         val context = AsmrApp.instance
         if (preferCache) {
-            WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)?.let { return Result.success(it) }
+            withContext(Dispatchers.IO) {
+                WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)
+            }?.let { return Result.success(it) }
         }
         if (System.currentTimeMillis() < detailBrokenUntil.get()) {
             fallbackDetail(id)?.let { return Result.success(it) }
@@ -153,7 +205,7 @@ class AsmrRepository(
             detailBrokenUntil.set(System.currentTimeMillis() + DETAIL_BROKEN_MS)
             AppLog.w("DETAIL", "详情接口返回 ${error.code}，${DETAIL_BROKEN_MS / 60000} 分钟内改用本地缓存与曲目接口")
         }
-        val fallback = WorkDetailCache.read(context, id) ?: fallbackDetail(id) ?: run {
+        val fallback = withContext(Dispatchers.IO) { WorkDetailCache.read(context, id) } ?: fallbackDetail(id) ?: run {
             AppLog.w("DETAIL", "本地兜底不可用 work=$id：缺少元数据或曲目")
             return result
         }
@@ -165,7 +217,9 @@ class AsmrRepository(
     private suspend fun moonDetail(id: Long, preferCache: Boolean): Result<WorkDetail> {
         val context = AsmrApp.instance
         if (preferCache) {
-            WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)?.let { return Result.success(it) }
+            withContext(Dispatchers.IO) {
+                WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)
+            }?.let { return Result.success(it) }
         }
         val result = resultOf {
             val work = moon.work(id)
@@ -180,7 +234,8 @@ class AsmrRepository(
         }
         result.onSuccess { cacheDetail(context, it) }
         if (result.isSuccess) return result
-        val fallback = WorkDetailCache.read(context, id) ?: fallbackDetail(id) ?: return result
+        val fallback = withContext(Dispatchers.IO) { WorkDetailCache.read(context, id) }
+            ?: fallbackDetail(id) ?: return result
         cacheDetail(context, fallback)
         return Result.success(fallback)
     }
@@ -188,7 +243,9 @@ class AsmrRepository(
     private suspend fun hentaiDetail(id: Long, preferCache: Boolean): Result<WorkDetail> {
         val context = AsmrApp.instance
         if (preferCache) {
-            WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)?.let { return Result.success(it) }
+            withContext(Dispatchers.IO) {
+                WorkDetailCache.readFresh(context, id, DETAIL_TTL_MS)
+            }?.let { return Result.success(it) }
         }
         val result = resultOf {
             val code = SourceId.hentaiCode(id) ?: throw IllegalStateException("作品编号无效")
@@ -204,35 +261,38 @@ class AsmrRepository(
         }
         result.onSuccess { cacheDetail(context, it) }
         if (result.isSuccess) return result
-        val fallback = WorkDetailCache.read(context, id) ?: fallbackDetail(id) ?: return result
+        val fallback = withContext(Dispatchers.IO) { WorkDetailCache.read(context, id) }
+            ?: fallbackDetail(id) ?: return result
         cacheDetail(context, fallback)
         return Result.success(fallback)
     }
 
-    private fun cacheDetail(context: android.content.Context, detail: WorkDetail) {
-        WorkDetailCache.save(context, detail)
-        WorkCache.saveScripts(
-            context,
-            detail.work.id,
-            detail.tracks.flatMap { it.scripts }.distinctBy { it.url },
-        )
+    private suspend fun cacheDetail(context: android.content.Context, detail: WorkDetail) {
         val item = detail.work
-        WorkCache.saveLibraryMeta(
-            context = context,
-            workId = item.id,
-            title = item.title,
-            circle = item.circleName,
-            tags = item.tags,
-            authors = detail.authorNames,
-            language = item.languageLabel.orEmpty(),
-            coverPath = item.coverPath,
-            nsfw = item.nsfw,
-            durationSec = item.durationSec,
-            dlCount = item.dlCount,
-            rate = item.rate,
-            releaseDate = item.releaseDate,
-            hasSubtitle = item.hasSubtitle,
-        )
+        withContext(Dispatchers.IO) {
+            WorkDetailCache.save(context, detail)
+            WorkCache.saveScripts(
+                context,
+                detail.work.id,
+                detail.tracks.flatMap { it.scripts }.distinctBy { it.url },
+            )
+            WorkCache.saveLibraryMeta(
+                context = context,
+                workId = item.id,
+                title = item.title,
+                circle = item.circleName,
+                tags = item.tags,
+                authors = detail.authorNames,
+                language = item.languageLabel.orEmpty(),
+                coverPath = item.coverPath,
+                nsfw = item.nsfw,
+                durationSec = item.durationSec,
+                dlCount = item.dlCount,
+                rate = item.rate,
+                releaseDate = item.releaseDate,
+                hasSubtitle = item.hasSubtitle,
+            )
+        }
         AsmrApp.instance.appScope.launch {
             WorkCache.ensureCover(context, item.id, item.coverPath)
         }
@@ -260,7 +320,7 @@ class AsmrRepository(
 
     private suspend fun fallbackDetail(id: Long): WorkDetail? {
         val context = AsmrApp.instance
-        val meta = WorkCache.readMeta(context, id) ?: return null
+        val meta = withContext(Dispatchers.IO) { WorkCache.readMeta(context, id) } ?: return null
         val list = tracks(id).getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         val cover = meta.optString("coverPath")
         val item = WorkItem(
@@ -287,7 +347,7 @@ class AsmrRepository(
         )
     }
 
-    private fun cachePage(page: WorkPage) {
+    private suspend fun cachePage(page: WorkPage) = withContext(Dispatchers.IO) {
         val context = AsmrApp.instance
         page.items.forEach { item ->
             WorkCache.saveLibraryMeta(
@@ -410,6 +470,9 @@ class AsmrRepository(
             Result.failure(error)
         }
     }
+
+    private fun sortOf(order: String?, descending: Boolean): String? =
+        if (order.isNullOrBlank() || order == "random") null else if (descending) "desc" else "asc"
 
     private fun com.asmr.player.data.remote.WorkPageDto.toPage(): WorkPage = WorkPage(
         items = works.map { it.toWorkItem() },

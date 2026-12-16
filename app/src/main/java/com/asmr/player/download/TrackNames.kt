@@ -1,23 +1,23 @@
 package com.asmr.player.download
 
-object TrackNames {
+import com.asmr.player.domain.AudioFormats
 
-    private val mediaExt = setOf("wav", "mp3", "flac", "m4a", "ogg", "opus", "aac", "vtt", "lrc", "txt", "srt", "ass", "ssa")
+object TrackNames {
 
     fun stripExtensions(raw: String): String {
         var name = raw.substringAfterLast('/').trim()
-        while (name.substringAfterLast('.', "").lowercase() in mediaExt) {
+        while (AudioFormats.extensionOf(name) in AudioFormats.mediaExtensions) {
             name = name.substringBeforeLast('.')
         }
         return name
     }
 
-    fun normalize(raw: String): String {
-        var name = stripExtensions(raw).lowercase()
+    fun stripHashPrefix(raw: String): String {
+        val name = stripExtensions(raw)
         val prefix = name.substringBefore('_')
-        if (prefix.length == 12 && prefix.all { it.isDigit() || it in 'a'..'f' }) {
-            name = name.substringAfter('_', name)
-        }
-        return name
+        val isHash = prefix.length == 12 && prefix.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
+        return if (isHash) name.substringAfter('_', name) else name
     }
+
+    fun normalize(raw: String): String = stripHashPrefix(raw).lowercase()
 }

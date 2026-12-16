@@ -396,7 +396,7 @@ class SettingsViewModel(
     fun testConnection() {
         val draft = BaseUrl.normalize(_state.value.draftBaseUrl)
         if (!BaseUrl.isUsable(draft)) {
-            _state.update { it.copy(testMessage = "请填一个形如 https://example.com 的地址（http:// 只允许 127.0.0.1 / localhost）", testOk = false) }
+            _state.update { it.copy(testMessage = "请填一个形如 https://example.com 的地址", testOk = false) }
             return
         }
         _state.update { it.copy(testing = true, testMessage = null, testOk = null) }
@@ -426,7 +426,7 @@ class SettingsViewModel(
     fun save() {
         val draft = BaseUrl.normalize(_state.value.draftBaseUrl)
         if (draft.isNotEmpty() && !BaseUrl.isUsable(draft)) {
-            _state.update { it.copy(testMessage = "地址格式不对，示例：https://example.com（http:// 只允许 127.0.0.1 / localhost）", testOk = false) }
+            _state.update { it.copy(testMessage = "地址格式不对，示例：https://example.com", testOk = false) }
             return
         }
         _state.update { it.copy(saving = true) }

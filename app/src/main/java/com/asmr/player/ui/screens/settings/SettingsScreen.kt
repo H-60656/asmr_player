@@ -291,7 +291,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "若 ECH 通道仍被拦，可填一个自建 asmr-api 地址作为兜底；App 会同时请求内置通道与备用接口，优先采用内置通道的结果。地址必须是 https://（明文只在 127.0.0.1 / localhost 上放行，填局域网 http:// 会被网络策略直接拒绝）。",
+                    text = "若 ECH 通道仍被拦，可填一个自建 asmr-api 地址作为兜底；App 会同时请求内置通道与备用接口，优先采用内置通道的结果。",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                 )

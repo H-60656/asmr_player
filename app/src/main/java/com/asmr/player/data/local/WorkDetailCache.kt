@@ -6,6 +6,7 @@ import com.asmr.player.domain.AudioTrack
 import com.asmr.player.domain.ScriptLanguage
 import com.asmr.player.domain.ScriptLanguageRules
 import com.asmr.player.domain.ScriptRef
+import com.asmr.player.util.AtomicWrites
 import com.asmr.player.domain.WorkDetail
 import com.asmr.player.domain.WorkItem
 import org.json.JSONArray
@@ -25,7 +26,7 @@ object WorkDetailCache {
 
     fun save(context: Context, detail: WorkDetail) {
         if (detail.work.id <= 0L) return
-        runCatching { file(context, detail.work.id).writeText(toJson(detail).toString()) }
+        runCatching { AtomicWrites.text(file(context, detail.work.id), toJson(detail).toString()) }
     }
 
     fun read(context: Context, workId: Long): WorkDetail? {

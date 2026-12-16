@@ -239,7 +239,15 @@ class DownloadService : Service() {
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("响应为空")
             val length = body.contentLength()
-            val total = if (resumed) start + length.coerceAtLeast(0) else length
+            val rangeTotal = response.header("Content-Range")
+                ?.substringAfter('/', "")
+                ?.trim()
+                ?.toLongOrNull()
+            val total = if (resumed) {
+                rangeTotal ?: if (length > 0) start + length else entity.totalBytes
+            } else {
+                if (length > 0) length else entity.totalBytes
+            }
             var downloaded = if (resumed) start else 0L
             var lastUpdate = 0L
             FileOutputStream(temp, resumed).use { output ->
@@ -285,6 +293,10 @@ class DownloadService : Service() {
             DownloadStorage.delete(this, document.toString())
             throw error
         }
+        if (DownloadRuntime.isCancelled(entity.trackHash)) {
+            DownloadStorage.delete(this, document.toString())
+            throw DownloadCancelled()
+        }
         val location = DownloadStorage.locationOf(document)
         val displayName = DownloadStorage.displayName(this, location) ?: fileName
         library.finishDownload(entity.trackHash, location, displayName, written)
@@ -314,6 +326,10 @@ class DownloadService : Service() {
         if (published > 0L && published != written) {
             DownloadStorage.delete(this, document.toString())
             throw IOException("落盘校验失败：预期 $written 字节，实际 $published 字节")
+        }
+        if (DownloadRuntime.isCancelled(entity.trackHash)) {
+            DownloadStorage.delete(this, document.toString())
+            throw DownloadCancelled()
         }
         val location = DownloadStorage.locationOf(document)
         val displayName = DownloadStorage.displayName(this, location) ?: fileName
@@ -381,6 +397,7 @@ class DownloadService : Service() {
             language = work?.languageLabel.orEmpty(),
             coverPath = work?.coverPath ?: entity.coverPath,
             nsfw = work?.nsfw ?: entity.nsfw,
+            hasSubtitle = work?.hasSubtitle,
         )
         cacheCover(entity)
         val payload = OfflineManifest.read(this, entity.workId)?.toJson() ?: return

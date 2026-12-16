@@ -16,13 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -39,6 +43,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +58,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import com.asmr.player.ui.theme.Ink
+import com.asmr.player.ui.theme.InkCard
+import com.asmr.player.ui.theme.InkLine
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
@@ -94,6 +102,9 @@ fun LibraryScreen(
     var projectPendingDelete by remember { mutableStateOf<DownloadProject?>(null) }
     var favoriteFilter by remember { mutableStateOf<Int?>(null) }
     val downloadProjects by viewModel.downloadProjects.collectAsStateWithLifecycle()
+    val visibleDownloadProjects by viewModel.visibleDownloadProjects.collectAsStateWithLifecycle()
+    val downloadQuery by viewModel.downloadQuery.collectAsStateWithLifecycle()
+    val downloadSort by viewModel.downloadSort.collectAsStateWithLifecycle()
     val cacheStatus by viewModel.cacheStatus.collectAsStateWithLifecycle()
     val downloadedBytes by viewModel.downloadedBytes.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
@@ -263,7 +274,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "共 ${downloadProjects.size} 个作品 · ${downloads.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING || it.state == DownloadState.PAUSED }} 个任务" +
+                                text = "共 ${visibleDownloadProjects.size} 个作品 · ${downloads.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING || it.state == DownloadState.PAUSED }} 个任务" +
                                     if (localImported > 0) " · 新识别 $localImported 个" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary,
@@ -278,20 +289,72 @@ fun LibraryScreen(
                             }) { Text("扫描本地", color = Coral) }
                             TextButton(onClick = { showTasks = true }) { Text("任务管理", color = Coral) }
                         }
-                        LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
-                            items(downloadProjects, key = { it.workId }) { project ->
-                                DownloadProjectRow(
-                                    project = project,
-                                    status = cacheStatus[project.workId],
-                                    maskNsfw = blurNsfw,
-                                    onPlay = {
-                                        viewModel.playProject(project)
-                                        onOpenPlayer()
-                                    },
-                                    onOpen = { if (project.workId > 0L) onOpenWork(project.workId) },
-                                    onDelete = { projectPendingDelete = project },
-                                    onRepair = { viewModel.repairProject(project) },
+                        OutlinedTextField(
+                            value = downloadQuery,
+                            onValueChange = viewModel::setDownloadQuery,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            placeholder = {
+                                Text("搜索作品标题或音轨标题", color = TextSecondary)
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary)
+                            },
+                            trailingIcon = {
+                                if (downloadQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.setDownloadQuery("") }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = TextSecondary)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Coral,
+                                unfocusedBorderColor = InkLine,
+                                focusedContainerColor = InkCard,
+                                unfocusedContainerColor = InkCard,
+                                cursorColor = Coral,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DownloadSort.entries.forEach { sort ->
+                                FilterChip(
+                                    selected = downloadSort == sort,
+                                    onClick = { viewModel.setDownloadSort(sort) },
+                                    label = { Text(sort.label) },
                                 )
+                            }
+                        }
+                        if (visibleDownloadProjects.isEmpty()) {
+                            EmptyState(
+                                icon = Icons.Rounded.Search,
+                                title = "没有匹配的下载",
+                                hint = "换个关键词，或清空搜索查看全部离线内容",
+                            )
+                        } else {
+                            LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
+                                items(visibleDownloadProjects, key = { it.workId }) { project ->
+                                    DownloadProjectRow(
+                                        project = project,
+                                        status = cacheStatus[project.workId],
+                                        maskNsfw = blurNsfw,
+                                        onPlay = {
+                                            viewModel.playProject(project)
+                                            onOpenPlayer()
+                                        },
+                                        onOpen = { if (project.workId > 0L) onOpenWork(project.workId) },
+                                        onDelete = { projectPendingDelete = project },
+                                        onRepair = { viewModel.repairProject(project) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -748,6 +811,14 @@ private fun DownloadProjectRow(
                     text = message,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (item.complete && !item.upstreamChanged) Coral else TextSecondary,
+                )
+            }
+            if (project.missing > 0) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "${project.missing} 条文件已丢失 · 可点修复重新下载",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
             if (project.failed > 0) {

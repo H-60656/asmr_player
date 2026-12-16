@@ -29,7 +29,7 @@ data class HomeUiState(
     val page: Int = 1,
     val totalCount: Int = 0,
     val endReached: Boolean = false,
-    val sortMode: Int = 0,
+    val sortMode: Int = HomeSort.RANDOM,
     val hideNsfw: Boolean = false,
     val subtitleFilter: Int = HomeSort.SUBTITLE_ALL,
 )
@@ -44,9 +44,22 @@ class HomeViewModel(
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var recommendationJob: Job? = null
 
     fun setSortMode(mode: Int) {
-        _state.update { it.copy(sortMode = mode) }
+        if (_state.value.sortMode == mode) return
+        _state.update {
+            it.copy(
+                sortMode = mode,
+                items = emptyList(),
+                recommended = emptyList(),
+                page = 1,
+                totalCount = 0,
+                endReached = false,
+                error = null,
+            )
+        }
+        refresh()
     }
 
     fun setHideNsfw(hide: Boolean) {
@@ -54,7 +67,19 @@ class HomeViewModel(
     }
 
     fun setSubtitleFilter(filter: Int) {
-        _state.update { it.copy(subtitleFilter = filter) }
+        if (_state.value.subtitleFilter == filter) return
+        _state.update {
+            it.copy(
+                subtitleFilter = filter,
+                items = emptyList(),
+                recommended = emptyList(),
+                page = 1,
+                totalCount = 0,
+                endReached = false,
+                error = null,
+            )
+        }
+        refresh()
     }
     private var generation = 0
     private var currentSource: SourceId? = null
@@ -82,6 +107,7 @@ class HomeViewModel(
 
     fun refresh() {
         job?.cancel()
+        recommendationJob?.cancel()
         load(page = 1, replace = true)
     }
 
@@ -92,10 +118,15 @@ class HomeViewModel(
     }
 
     private fun loadRecommendations(token: Int, source: SourceId) {
-        viewModelScope.launch {
+        recommendationJob?.cancel()
+        recommendationJob = viewModelScope.launch {
             val favoriteCodes = library.favorites.first()
                 .mapNotNull { SourceId.hentaiCode(it.workId) }
-            val result = repository.recommendations(favoriteCodes, source)
+            val result = repository.recommendations(
+                favoriteCodes = favoriteCodes,
+                source = source,
+                subtitle = HomeSort.subtitleQuery(_state.value.subtitleFilter) ?: 0,
+            )
             if (token != generation) return@launch
             result.onSuccess { recommended ->
                 _state.update { it.copy(recommended = recommended) }
@@ -129,16 +160,29 @@ class HomeViewModel(
                 error = null,
             )
         }
+        val mode = _state.value.sortMode
+        val sort = HomeSort.queryFor(mode)
         job = viewModelScope.launch {
             val source = currentSource ?: SourceId.fromId(settings.settings.first().sourceId)
-            val result = repository.works(page, source)
+            val result = repository.works(
+                page = page,
+                source = source,
+                order = sort.order,
+                descending = sort.descending,
+                subtitle = HomeSort.subtitleQuery(_state.value.subtitleFilter),
+            )
             // 与 SearchViewModel 一致：被取消/淘汰的旧请求不允许再写回状态，
             // 否则会把新一轮的 loading 覆盖成 false，或写入过期的错误提示。
             if (token != generation) return@launch
             result
                 .onSuccess { pageData ->
+                    val pageItems = if (mode == HomeSort.RANDOM) {
+                        pageData.items.shuffled()
+                    } else {
+                        pageData.items
+                    }
                     _state.update { current ->
-                        val merged = if (replace) pageData.items else current.items + pageData.items
+                        val merged = if (replace) pageItems else current.items + pageItems
                         val distinct = merged.distinctBy { it.id }
                         current.copy(
                             items = distinct,
@@ -147,11 +191,11 @@ class HomeViewModel(
                             loadingMore = false,
                             page = page,
                             totalCount = pageData.totalCount,
-                            endReached = pageData.items.isEmpty() ||
+                            endReached = pageItems.isEmpty() ||
                                 (pageData.totalCount > 0 && distinct.size >= pageData.totalCount),
                         )
                     }
-                    translateVisible(pageData.items + pageData.recommended)
+                    translateVisible(pageItems + pageData.recommended)
                     if (replace && source != SourceId.ASMR_MOON) loadRecommendations(token, source)
                 }
                 .onFailure { throwable ->

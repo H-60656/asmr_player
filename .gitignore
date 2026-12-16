@@ -1,0 +1,21 @@
+# 预编译的 BoringSSL 静态库（arm64-v8a，约 41 MB）。README 第四节有一条重编命令，
+# 装了 NDK 27 + Go 的机器都能复现，不必让 git 历史背着。
+app/src/main/cpp/libs/
+
+# 安卓构建产物与本机私有配置
+.gradle/
+build/
+app/build/
+app/.cxx/
+.kotlin/
+local.properties
+.idea/
+*.iml
+
+# 构建 / lint 日志
+*.log
+
+# 签名材料：绝不入库
+*.jks
+*.keystore
+keystore.properties

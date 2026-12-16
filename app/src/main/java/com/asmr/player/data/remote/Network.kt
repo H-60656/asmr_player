@@ -32,17 +32,7 @@ object BaseUrl {
         val ipv4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
         val domain = Regex("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
         val portOk = uri.port == -1 || uri.port in 1..65535
-        // 明文只放行本机回环，和 network_security_config.xml 的 domain-config 一致。
-        // 不在这里拦，http:// 的备用接口会一路走到 OkHttp 才被 CleartextNotPermitted 拒掉，
-        // 用户看到的是一句难懂的 IOException，而不是"地址格式不对"。
-        if (scheme == "http" && !isLoopback(host)) return false
         return portOk && (host.matches(ipv4) || host.matches(domain))
-    }
-
-    /** 与 network_security_config.xml 的 domain-config 逐条对齐，多一个都不放。 */
-    private fun isLoopback(host: String): Boolean {
-        val h = host.lowercase()
-        return h == "localhost" || h.startsWith("127.")
     }
 
     fun isUsable(raw: String): Boolean = isValid(raw)

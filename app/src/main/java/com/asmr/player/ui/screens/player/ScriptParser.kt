@@ -46,13 +46,30 @@ object ScriptParser {
     private val LRC_TIME = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?\\]")
     private val LRC_OFFSET = Regex("\\[offset:\\s*([+-]?\\d+)\\s*\\]", RegexOption.IGNORE_CASE)
     private val NUMERIC_ENTITY = Regex("&#(x?)([0-9a-fA-F]+);")
+    private val SBV_TIMING = Regex(
+        "\\d{1,2}:\\d{2}:\\d{2}[.,]\\d{1,3}\\s*,\\s*\\d{1,2}:\\d{2}:\\d{2}[.,]\\d{1,3}",
+    )
+    private val SUBVIEWER_LINE = Regex(
+        "\\[([0-9]{1,2}:[0-9]{2}:[0-9]{2}[.,][0-9]{1,3})]" +
+            "\\[([0-9]{1,2}:[0-9]{2}:[0-9]{2}[.,][0-9]{1,3})](.*)",
+    )
+    private val MICRO_DVD_LINE = Regex("\\{(\\d+)\\}\\{(\\d+)\\}(.*)")
+    private val TTML_P = Regex("<p\\b([^>]*)>(.*?)</p>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val TTML_BEGIN = Regex("begin\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+    private val TTML_END = Regex("end\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+    private const val MICRO_DVD_FPS = 23.976
 
     fun parse(raw: String): List<Cue> {
         val text = raw.replace("\r\n", "\n").replace('\r', '\n')
         val srt = parseSrt(text)
         val cues = when {
             srt.isNotEmpty() -> srt
-            else -> parseLrc(text).ifEmpty { parseAss(text) }
+            else -> parseSbv(text)
+                .ifEmpty { parseSubViewer(text) }
+                .ifEmpty { parseMicroDvd(text) }
+                .ifEmpty { parseTtml(text) }
+                .ifEmpty { parseLrc(text) }
+                .ifEmpty { parseAss(text) }
         }
         return simplify(cues, text).sortedBy { it.startMs }
     }
@@ -122,6 +139,107 @@ object ScriptParser {
             val body = cleanText(lines.subList(index + 1, bodyEnd).joinToString("\n"))
             if (body.isNotBlank()) cues += Cue(start, end, body)
             index = bodyEnd
+        }
+        return cues
+    }
+
+    private fun parseSbv(text: String): List<Cue> {
+        val lines = text.lines()
+        val cues = mutableListOf<Cue>()
+        var index = 0
+        while (index < lines.size) {
+            val timing = SBV_TIMING.find(lines[index])
+            if (timing == null) {
+                index++
+                continue
+            }
+            val parts = lines[index].split(',', limit = 2)
+            if (parts.size != 2) {
+                index++
+                continue
+            }
+            val start = srtMillis(parts[0].trim())
+            if (start == null) {
+                index++
+                continue
+            }
+            val end = srtMillis(parts[1].trim())
+            if (end == null) {
+                index++
+                continue
+            }
+            var bodyEnd = index + 1
+            while (bodyEnd < lines.size && lines[bodyEnd].isNotBlank() &&
+                SBV_TIMING.find(lines[bodyEnd]) == null
+            ) {
+                bodyEnd++
+            }
+            val body = cleanText(lines.subList(index + 1, bodyEnd).joinToString("\n"))
+            if (body.isNotBlank()) cues += Cue(start, end, body)
+            index = bodyEnd
+        }
+        return cues
+    }
+
+    private fun parseSubViewer(text: String): List<Cue> {
+        val lines = text.lines()
+        val cues = mutableListOf<Cue>()
+        var index = 0
+        while (index < lines.size) {
+            val match = SUBVIEWER_LINE.find(lines[index].trim())
+            if (match == null) {
+                index++
+                continue
+            }
+            val start = srtMillis(match.groupValues[1])
+            if (start == null) {
+                index++
+                continue
+            }
+            val end = srtMillis(match.groupValues[2])
+            if (end == null) {
+                index++
+                continue
+            }
+            var bodyEnd = index + 1
+            while (bodyEnd < lines.size && lines[bodyEnd].isNotBlank() &&
+                SUBVIEWER_LINE.find(lines[bodyEnd].trim()) == null
+            ) {
+                bodyEnd++
+            }
+            val body = cleanText(
+                (match.groupValues[3] + "\n" + lines.subList(index + 1, bodyEnd).joinToString("\n")).trim(),
+            )
+            if (body.isNotBlank()) cues += Cue(start, end, body)
+            index = bodyEnd
+        }
+        return cues
+    }
+
+    private fun parseMicroDvd(text: String): List<Cue> {
+        val cues = mutableListOf<Cue>()
+        text.lines().forEach { line ->
+            val match = MICRO_DVD_LINE.find(line.trim()) ?: return@forEach
+            val startFrame = match.groupValues[1].toLongOrNull() ?: return@forEach
+            val endFrame = match.groupValues[2].toLongOrNull() ?: return@forEach
+            val start = (startFrame * 1_000 / MICRO_DVD_FPS).toLong()
+            val end = (endFrame * 1_000 / MICRO_DVD_FPS).toLong()
+            val body = cleanText(match.groupValues[3].replace("|", "\n"))
+            if (body.isNotBlank() && end > start) cues += Cue(start, end, body)
+        }
+        return cues
+    }
+
+    private fun parseTtml(text: String): List<Cue> {
+        val cues = mutableListOf<Cue>()
+        TTML_P.findAll(text).forEach { match ->
+            val attrs = match.groupValues[1]
+            val start = TTML_BEGIN.find(attrs)?.groupValues?.get(1)?.let(::srtMillis)
+                ?: return@forEach
+            val end = TTML_END.find(attrs)?.groupValues?.get(1)?.let(::srtMillis)
+                ?: return@forEach
+            val body = cleanText(match.groupValues[2])
+            if (body.isNotBlank()) cues += Cue(start, end, body)
         }
         return cues
     }

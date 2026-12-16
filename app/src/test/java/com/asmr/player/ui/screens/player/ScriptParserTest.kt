@@ -164,6 +164,62 @@ class ScriptParserTest {
     }
 
     @Test
+    fun sbvParsesCommaTimingAndEntities() {
+        val raw = """
+            0:00:01.000,0:00:03.000
+            Hello &amp; world
+
+            0:00:04.000,0:00:06.000
+            第二句
+        """.trimIndent()
+        val cues = ScriptParser.parse(raw)
+        assertEquals(2, cues.size)
+        assertEquals(1_000L, cues[0].startMs)
+        assertEquals("Hello & world", cues[0].text)
+        assertEquals("第二句", cues[1].text)
+    }
+
+    @Test
+    fun ttmlParsesParagraphTiming() {
+        val raw = """
+            <tt><body><div>
+            <p begin="00:00:01.000" end="00:00:03.000">第一句</p>
+            <p begin="00:00:04.000" end="00:00:06.000">第二句</p>
+            </div></body></tt>
+        """.trimIndent()
+        val cues = ScriptParser.parse(raw)
+        assertEquals(2, cues.size)
+        assertEquals(1_000L, cues[0].startMs)
+        assertEquals(6_000L, cues[1].endMs)
+    }
+
+    @Test
+    fun subViewerParsesBracketTiming() {
+        val raw = """
+            [00:00:01.00][00:00:03.00]第一句
+            继续文本
+            [00:00:04.00][00:00:06.00]第二句
+        """.trimIndent()
+        val cues = ScriptParser.parse(raw)
+        assertEquals(2, cues.size)
+        assertEquals(1_000L, cues[0].startMs)
+        assertEquals("第一句\n继续文本", cues[0].text)
+        assertEquals("第二句", cues[1].text)
+    }
+
+    @Test
+    fun microDvdParsesFrameTiming() {
+        val raw = """
+            {24}{72}第一句
+            {96}{144}第二句
+        """.trimIndent()
+        val cues = ScriptParser.parse(raw)
+        assertEquals(2, cues.size)
+        assertTrue(cues[0].startMs in 1_000L..1_002L)
+        assertTrue(cues[1].startMs in 4_002L..4_004L)
+    }
+
+    @Test
     fun serializedPartialTranslationKeepsTimingAndShowsTranslatedText() {
         val translated = listOf(
             Cue(1_000L, 3_000L, "你好"),

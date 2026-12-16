@@ -33,9 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,7 @@ import com.asmr.player.ui.components.AmbientBackground
 import com.asmr.player.ui.components.EmptyState
 import com.asmr.player.ui.components.ErrorPanel
 import com.asmr.player.ui.components.LoadingRow
+import com.asmr.player.ui.components.PaginationEffect
 import com.asmr.player.ui.components.WorkCard
 import com.asmr.player.ui.theme.Coral
 import com.asmr.player.ui.theme.InkCard
@@ -71,6 +73,7 @@ fun SearchScreen(
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val gridState = rememberLazyGridState()
+    var showFilters by remember { mutableStateOf(false) }
 
     AmbientBackground(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -131,6 +134,21 @@ fun SearchScreen(
                         cursorColor = Coral,
                     ),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (state.filters.active) {
+                            "已启用 ${state.filters.activeCount} 项筛选"
+                        } else {
+                            "标签、声优、评分、字幕与排序"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (state.filters.active) Coral else TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { showFilters = true }) {
+                        Text(if (state.filters.active) "修改筛选" else "高级搜索", color = Coral)
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (state.sourceLabel == SourceId.ASMR_MOON.label) {
@@ -157,7 +175,11 @@ fun SearchScreen(
                 )
                 state.items.isEmpty() -> EmptyState(
                     icon = Icons.Rounded.Search,
-                    title = "没有找到「${state.submittedQuery}」",
+                    title = if (state.submittedQuery.isBlank()) {
+                        "没有作品符合当前筛选条件"
+                    } else {
+                        "没有找到「${state.submittedQuery}」"
+                    },
                     hint = when (state.sourceLabel) {
                         SourceId.ASMR_MOON.label ->
                             "若 Moon 提示人机验证，可切换网络或稍后重试"
@@ -214,18 +236,26 @@ fun SearchScreen(
                             }
                         }
                     }
-                    val shouldLoadMore by remember {
-                        derivedStateOf {
-                            val info = gridState.layoutInfo
-                            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
-                        }
-                    }
-                    LaunchedEffect(shouldLoadMore) {
-                        if (shouldLoadMore) viewModel.loadMore()
-                    }
+                    PaginationEffect(
+                        gridState = gridState,
+                        page = state.page,
+                        loading = state.loading || state.loadingMore,
+                        endReached = state.endReached,
+                        onLoadMore = viewModel::loadMore,
+                    )
                 }
             }
+        }
+        if (showFilters) {
+            SearchFilterSheet(
+                filters = state.filters,
+                sourceLabel = state.sourceLabel,
+                onApply = {
+                    showFilters = false
+                    viewModel.applyFilters(it)
+                },
+                onDismiss = { showFilters = false },
+            )
         }
     }
 }

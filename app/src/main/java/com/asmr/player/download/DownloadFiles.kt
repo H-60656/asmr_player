@@ -1,6 +1,7 @@
 package com.asmr.player.download
 
 import android.content.Context
+import com.asmr.player.domain.AudioFormats
 import java.io.File
 
 object DownloadFiles {
@@ -10,12 +11,10 @@ object DownloadFiles {
     fun directory(context: Context, workId: Long): File =
         File(File(context.filesDir, "downloads"), workId.toString()).apply { mkdirs() }
 
-    private val trailingExt = Regex("\\.(wav|mp3|flac|m4a|ogg|opus|vtt|lrc|txt)$", RegexOption.IGNORE_CASE)
-
     fun sanitize(name: String): String {
         var base = name
         repeat(3) {
-            val stripped = base.replace(trailingExt, "")
+            val stripped = base.replace(AudioFormats.trailingMediaExtension, "")
             if (stripped == base) return@repeat
             base = stripped
         }
