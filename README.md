@@ -1,3 +1,17 @@
+# ASMR 播放器（asmr_player）
+
+asmr.one 的原生 Android 客户端：Kotlin 2.0.21 + Compose + Media3 + Room，当前版本 **3.6.0 / versionCode 154**。
+接口层内置在 App 里 —— BoringSSL + TLS 1.3 + ECH 走一条 `127.0.0.1` 回环隧道，接口 JSON、封面、音频、
+离线下载共用这条链路，不需要在电脑上另跑服务。
+
+- 本文件前半是**变更日志**（`## v3.6.0` 起，越靠上越新）；服务对象说明、内置接口层、已知限制、构建步骤、
+  目录结构、权限与版本沿革从下面的「项目说明」开始。
+- 构建：JDK 17+ / Android SDK 35 / NDK 27.0.12077973 / CMake 3.22.1，`./gradlew assembleDebug`；
+  `app/src/main/cpp/libs/` 里的 BoringSSL 静态库**不入库**，新 clone 要先按下文「四、构建」重编。
+- 单测：`./gradlew :app:testDebugUnitTest`（3.6.0 为 184 项）。
+
+---
+
 ## v3.6.0
 
 - 新增 Kikoeru/KikoFlu 风格高级搜索：支持包含/排除标签、声优、社团、最低评分、仅看有字幕、排序与升降序；ASMR.one 通过 `$tag:$`、`$-tag:$`、`$va:$`、`$circle:$`、`$rate:$` 路径表达式交给上游，排序使用 `order` / `sort` / `subtitle`
@@ -648,9 +662,9 @@
 - 仅 WiFi 下载开关；下载通知显示速度与剩余时间。
 - 收藏状态自动流转开关：开始播放置「在看」，播完置「看完」。
 
-# ASMR 播放器（Android）
+## 项目说明
 
-版本：v2.9.5
+版本：v3.6.0（versionCode 154）
 包名：`com.asmr.player`
 技术栈：Kotlin 2.0.21 · Jetpack Compose (Material3) · Media3 1.5.0 (ExoPlayer) · Room 2.7.2 · OkHttp 4.12
 
@@ -759,7 +773,8 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 
 Gradle Wrapper 已内置（8.11.1），首次构建会下载依赖。
 
-BoringSSL 静态库已放在 `app/src/main/cpp/libs/arm64-v8a/`，直接构建即可。需要重编或加别的 ABI 时：
+**BoringSSL 静态库不随仓库分发**（41 MB，`.gitignore` 排除 `app/src/main/cpp/libs/`）。新 clone 上第一次
+构建前，用下面的命令重编，或从你自己的构建机把 `libssl.a` / `libcrypto.a` 拷进 `app/src/main/cpp/libs/arm64-v8a/`：
 
 ```bash
 git clone --depth 1 https://github.com/google/boringssl.git /tmp/boringssl
